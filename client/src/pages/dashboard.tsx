@@ -9,7 +9,7 @@ import {
   Plus, FileText, LogOut, Loader2, 
   FolderOpen, Download, FileDown, Edit, Trash2,
   LayoutTemplate, User, Clock, Sparkles, CreditCard, Crown, Search,
-  Briefcase, Send, Eye, Calendar
+  Briefcase, Send, Eye, Calendar, ChevronDown, ChevronRight, ArrowUpDown
 } from "lucide-react";
 import { toast } from "sonner";
 import { templates, TemplateConfig, allLayouts, LayoutType } from "@/lib/templates";
@@ -192,6 +192,7 @@ interface Project {
   description: string | null;
   status: string;
   assignmentStatus: string;
+  sPayment: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -209,6 +210,9 @@ export default function Dashboard() {
   const [availablePlans, setAvailablePlans] = useState<Plan[]>([]);
   const [templateSearch, setTemplateSearch] = useState("");
   const [templateCategory, setTemplateCategory] = useState<string>("all");
+  const [projectsExpanded, setProjectsExpanded] = useState(false);
+  const [projectSortField, setProjectSortField] = useState<"assignmentId" | "deadline">("deadline");
+  const [projectSortDir, setProjectSortDir] = useState<"asc" | "desc">("desc");
 
   const filteredTemplates = useMemo(() => {
     return templates.filter(t => {
@@ -231,8 +235,19 @@ export default function Dashboard() {
     const tab = params.get('tab');
     if (tab) {
       setActiveTab(tab);
+      // Auto-expand My Projects if landing on a project tab
+      if (tab === "projects-post" || tab === "projects-view") {
+        setProjectsExpanded(true);
+      }
     }
   }, []);
+
+  // Auto-expand My Projects submenu when activeTab is a project tab
+  useEffect(() => {
+    if (activeTab === "projects-post" || activeTab === "projects-view") {
+      setProjectsExpanded(true);
+    }
+  }, [activeTab]);
 
   const checkAuth = async () => {
     try {
@@ -374,12 +389,34 @@ export default function Dashboard() {
 
   const sidebarItems = [
     { id: "resumes", icon: FolderOpen, label: "My Resumes" },
-    { id: "projects", icon: Briefcase, label: "My Projects" },
     { id: "downloads", icon: Download, label: "Downloads" },
     { id: "subscription", icon: CreditCard, label: "Subscription" },
     { id: "templates", icon: LayoutTemplate, label: "Templates" },
     { id: "profile", icon: User, label: "Profile" },
   ];
+
+  const sortedProjects = useMemo(() => {
+    return [...projects].sort((a, b) => {
+      if (projectSortField === "assignmentId") {
+        return projectSortDir === "asc" 
+          ? a.assignmentId.localeCompare(b.assignmentId)
+          : b.assignmentId.localeCompare(a.assignmentId);
+      } else {
+        const dateA = new Date(a.deadline).getTime();
+        const dateB = new Date(b.deadline).getTime();
+        return projectSortDir === "asc" ? dateA - dateB : dateB - dateA;
+      }
+    });
+  }, [projects, projectSortField, projectSortDir]);
+
+  const toggleProjectSort = (field: "assignmentId" | "deadline") => {
+    if (projectSortField === field) {
+      setProjectSortDir(projectSortDir === "asc" ? "desc" : "asc");
+    } else {
+      setProjectSortField(field);
+      setProjectSortDir("asc");
+    }
+  };
 
   return (
     <div className="min-h-screen bg-slate-100 flex">
@@ -395,7 +432,74 @@ export default function Dashboard() {
         </div>
         
         <nav className="flex-1 p-4 space-y-1">
-          {sidebarItems.map((item) => (
+          {/* My Resumes */}
+          <button
+            onClick={() => setActiveTab("resumes")}
+            className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors text-left ${
+              activeTab === "resumes" 
+                ? "bg-primary/10 text-primary font-semibold" 
+                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            }`}
+            data-testid="nav-resumes"
+          >
+            <FolderOpen className="w-5 h-5" />
+            <span className="font-medium">My Resumes</span>
+          </button>
+
+          {/* My Projects - Expandable */}
+          <div>
+            <button
+              onClick={() => setProjectsExpanded(!projectsExpanded)}
+              className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors text-left ${
+                activeTab === "projects-post" || activeTab === "projects-view"
+                  ? "bg-primary/10 text-primary font-semibold" 
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              }`}
+              data-testid="nav-projects"
+            >
+              <div className="flex items-center gap-3">
+                <Briefcase className="w-5 h-5" />
+                <span className="font-medium">My Projects</span>
+              </div>
+              {projectsExpanded ? (
+                <ChevronDown className="w-4 h-4" />
+              ) : (
+                <ChevronRight className="w-4 h-4" />
+              )}
+            </button>
+            
+            {projectsExpanded && (
+              <div className="ml-6 mt-1 space-y-1">
+                <button
+                  onClick={() => setActiveTab("projects-post")}
+                  className={`w-full flex items-center gap-3 px-4 py-2 rounded-lg transition-colors text-left text-sm ${
+                    activeTab === "projects-post"
+                      ? "bg-primary/10 text-primary font-semibold" 
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  }`}
+                  data-testid="nav-projects-post"
+                >
+                  <Send className="w-4 h-4" />
+                  <span>Post Project</span>
+                </button>
+                <button
+                  onClick={() => setActiveTab("projects-view")}
+                  className={`w-full flex items-center gap-3 px-4 py-2 rounded-lg transition-colors text-left text-sm ${
+                    activeTab === "projects-view"
+                      ? "bg-primary/10 text-primary font-semibold" 
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  }`}
+                  data-testid="nav-projects-view"
+                >
+                  <Eye className="w-4 h-4" />
+                  <span>View Projects</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Other sidebar items */}
+          {sidebarItems.slice(1).map((item) => (
             <button
               key={item.id}
               onClick={() => setActiveTab(item.id)}
@@ -429,7 +533,8 @@ export default function Dashboard() {
             <div>
               <h1 className="text-2xl font-bold text-slate-900">
                 {activeTab === "resumes" && "My Resumes"}
-                {activeTab === "projects" && "My Projects"}
+                {activeTab === "projects-post" && "Post New Project"}
+                {activeTab === "projects-view" && "View Projects"}
                 {activeTab === "downloads" && "Download Resumes"}
                 {activeTab === "subscription" && "My Subscription"}
                 {activeTab === "templates" && "Choose a Template"}
@@ -437,7 +542,8 @@ export default function Dashboard() {
               </h1>
               <p className="text-slate-500 text-sm mt-1">
                 {activeTab === "resumes" && `${resumes.length} resume${resumes.length !== 1 ? 's' : ''} created`}
-                {activeTab === "projects" && `${projects.length} project${projects.length !== 1 ? 's' : ''} posted`}
+                {activeTab === "projects-post" && "Submit your assignment details"}
+                {activeTab === "projects-view" && `${projects.length} project${projects.length !== 1 ? 's' : ''} posted`}
                 {activeTab === "downloads" && "Download your resumes as PDF or Word"}
                 {activeTab === "subscription" && "Manage your subscription plan"}
                 {activeTab === "templates" && "400+ professional templates to choose from"}
@@ -579,7 +685,7 @@ export default function Dashboard() {
             </>
           )}
 
-          {activeTab === "projects" && (
+          {activeTab === "projects-post" && (
             <>
               {/* Post Project Action */}
               <div className="mb-8">
@@ -600,7 +706,29 @@ export default function Dashboard() {
                 </Card>
               </div>
 
-              {/* Projects List */}
+              <Card className="bg-white">
+                <CardContent className="flex flex-col items-center justify-center py-16">
+                  <div className="w-20 h-20 bg-amber-100 rounded-2xl flex items-center justify-center mb-6">
+                    <Send className="w-10 h-10 text-amber-600" />
+                  </div>
+                  <h3 className="text-2xl font-bold text-slate-800 mb-2">Ready to post a project?</h3>
+                  <p className="text-slate-500 mb-8 text-center max-w-md">
+                    Click the button above to submit your assignment details. Our experts will help you with your academic work.
+                  </p>
+                  <Button 
+                    size="lg" 
+                    className="shadow-lg bg-amber-500 hover:bg-amber-600"
+                    onClick={() => setLocation("/post-project")}
+                  >
+                    <Send className="w-5 h-5 mr-2" /> Start Posting
+                  </Button>
+                </CardContent>
+              </Card>
+            </>
+          )}
+
+          {activeTab === "projects-view" && (
+            <>
               {projects.length === 0 ? (
                 <Card className="border-dashed border-2 border-slate-300 bg-white">
                   <CardContent className="flex flex-col items-center justify-center py-20">
@@ -614,94 +742,92 @@ export default function Dashboard() {
                     <Button 
                       size="lg" 
                       className="shadow-lg bg-amber-500 hover:bg-amber-600"
-                      onClick={() => setLocation("/post-project")}
+                      onClick={() => {
+                        setProjectsExpanded(true);
+                        setActiveTab("projects-post");
+                      }}
                     >
                       <Send className="w-5 h-5 mr-2" /> Post Your First Project
                     </Button>
                   </CardContent>
                 </Card>
               ) : (
-                <div className="space-y-4">
-                  {projects.map((project) => (
-                    <Card key={project.id} className="bg-white hover:shadow-lg transition-shadow" data-testid={`card-project-${project.id}`}>
-                      <CardContent className="p-6">
-                        <div className="flex items-start justify-between">
-                          <div className="flex-1">
-                            <div className="flex items-center gap-3 mb-2">
-                              <Badge variant="outline" className="bg-slate-100 text-slate-700 font-mono text-xs">
-                                {project.assignmentId}
-                              </Badge>
-                              <Badge 
-                                className={
-                                  project.status === "Completed" ? "bg-emerald-100 text-emerald-700" :
-                                  project.status === "In-Progress" ? "bg-blue-100 text-blue-700" :
-                                  project.status === "Paid" ? "bg-green-100 text-green-700" :
-                                  "bg-amber-100 text-amber-700"
-                                }
-                              >
-                                {project.status}
-                              </Badge>
-                              <Badge 
-                                variant="outline"
-                                className={
-                                  project.assignmentStatus === "Completed" ? "bg-emerald-50 text-emerald-600 border-emerald-200" :
-                                  project.assignmentStatus === "In-Progress" ? "bg-blue-50 text-blue-600 border-blue-200" :
-                                  "bg-slate-50 text-slate-600 border-slate-200"
-                                }
-                              >
-                                {project.assignmentStatus}
-                              </Badge>
-                            </div>
-                            <h3 className="text-xl font-bold text-slate-900 mb-2">{project.title}</h3>
-                            <div className="flex flex-wrap gap-4 text-sm text-slate-600 mb-3">
-                              <span className="flex items-center gap-1">
-                                <Briefcase className="w-4 h-4" /> {project.subject}
-                              </span>
-                              <span className="flex items-center gap-1">
-                                <FileText className="w-4 h-4" /> {(() => {
-                                  try {
-                                    return JSON.parse(project.documentType).join(", ");
-                                  } catch {
-                                    return project.documentType;
-                                  }
-                                })()}
-                              </span>
-                              <span className="flex items-center gap-1">
-                                <Calendar className="w-4 h-4" /> Deadline: {new Date(project.deadline).toLocaleDateString()}
-                              </span>
-                            </div>
-                            {project.description && (
-                              <p className="text-slate-500 text-sm line-clamp-2">{project.description}</p>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2 ml-4">
-                            <Button
-                              variant="outline"
-                              size="sm"
+                <Card className="bg-white">
+                  <CardContent className="p-0">
+                    <div className="rounded-lg border overflow-hidden">
+                      <Table>
+                        <TableHeader>
+                          <TableRow className="bg-slate-50">
+                            <TableHead 
+                              className="font-semibold cursor-pointer hover:bg-slate-100"
+                              onClick={() => toggleProjectSort("assignmentId")}
+                            >
+                              <div className="flex items-center gap-1">
+                                Assignment Id
+                                <ArrowUpDown className="w-4 h-4 text-slate-400" />
+                              </div>
+                            </TableHead>
+                            <TableHead className="font-semibold">Assignment Title</TableHead>
+                            <TableHead className="font-semibold">Subject</TableHead>
+                            <TableHead 
+                              className="font-semibold cursor-pointer hover:bg-slate-100"
+                              onClick={() => toggleProjectSort("deadline")}
+                            >
+                              <div className="flex items-center gap-1">
+                                Deadline
+                                <ArrowUpDown className="w-4 h-4 text-slate-400" />
+                              </div>
+                            </TableHead>
+                            <TableHead className="font-semibold">S Payment</TableHead>
+                            <TableHead className="font-semibold">Pay Status</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {sortedProjects.map((project) => (
+                            <TableRow 
+                              key={project.id} 
+                              className="hover:bg-slate-50 cursor-pointer" 
                               onClick={() => setLocation(`/project/${project.id}`)}
-                              data-testid={`button-view-project-${project.id}`}
+                              data-testid={`row-project-${project.id}`}
                             >
-                              <Eye className="w-4 h-4 mr-1" /> View
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="text-red-500 hover:text-red-600 hover:bg-red-50"
-                              onClick={() => setDeleteProjectId(project.id)}
-                              data-testid={`button-delete-project-${project.id}`}
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </Button>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 mt-4 pt-4 border-t border-slate-100 text-xs text-slate-400">
-                          <Clock className="w-3 h-3" />
-                          <span>Posted {formatDate(project.createdAt)}</span>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
+                              <TableCell className="font-mono text-sm">
+                                {project.assignmentId}
+                              </TableCell>
+                              <TableCell className="font-medium">
+                                {project.title}
+                              </TableCell>
+                              <TableCell className="text-slate-600 max-w-[150px] truncate">
+                                {project.subject}
+                              </TableCell>
+                              <TableCell className="text-slate-600">
+                                {new Date(project.deadline).toLocaleDateString("en-US", {
+                                  month: "numeric",
+                                  day: "numeric",
+                                  year: "numeric",
+                                  hour: "numeric",
+                                  minute: "2-digit",
+                                  hour12: true
+                                })}
+                              </TableCell>
+                              <TableCell className="text-slate-600">
+                                {project.sPayment || "0"}
+                              </TableCell>
+                              <TableCell>
+                                <span className={
+                                  project.status === "Completed" ? "text-emerald-600" :
+                                  project.status === "Paid" ? "text-green-600" :
+                                  "text-slate-600"
+                                }>
+                                  {project.status}
+                                </span>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </CardContent>
+                </Card>
               )}
             </>
           )}
