@@ -81,7 +81,22 @@ async function requireApprovedTutor(req: Request, res: Response, next: NextFunct
   }
   
   const user = await storage.getUser(req.session.userId);
-  if (!user || user.role !== "tutor" || !user.tutorApproved) {
+  if (!user || user.role !== "tutor") {
+    return res.status(403).json({ error: "Access denied. Tutor privileges required." });
+  }
+  
+  // Check tutorStatus for the 5-tier status system
+  // Only "approved" tutors can access tutor features
+  if (user.tutorStatus !== "approved") {
+    if (user.tutorStatus === "pending") {
+      return res.status(403).json({ error: "Your tutor account is pending approval. Please wait for admin verification." });
+    } else if (user.tutorStatus === "rejected") {
+      return res.status(403).json({ error: "Your tutor application has been rejected." });
+    } else if (user.tutorStatus === "blocked") {
+      return res.status(403).json({ error: "Your tutor account has been blocked." });
+    } else if (user.tutorStatus === "deleted") {
+      return res.status(403).json({ error: "Your tutor account has been deleted." });
+    }
     return res.status(403).json({ error: "Access denied. Approved tutor privileges required." });
   }
   
@@ -1865,13 +1880,13 @@ export async function registerRoutes(
         return res.status(400).json({ error: "Project is already assigned" });
       }
 
-      // Verify tutor has applied to this project
-      const hasApplied = await storage.hasAppliedToProject(req.params.id, tutorId);
-      if (!hasApplied) {
-        return res.status(400).json({ error: "Tutor has not applied to this project" });
-      }
-
+      // assignTutorFromApplication verifies a pending application exists and returns null if not found
       const updatedProject = await storage.assignTutorFromApplication(req.params.id, tutorId);
+      
+      if (!updatedProject) {
+        return res.status(400).json({ error: "No pending application found from this tutor for this project" });
+      }
+      
       res.json({ success: true, project: updatedProject });
     } catch (error) {
       console.error("Error assigning tutor from application:", error);

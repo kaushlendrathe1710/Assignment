@@ -40,7 +40,7 @@ export interface IStorage {
   getProjectApplications(projectId: string): Promise<(ProjectApplication & { tutorName: string | null; tutorEmail: string; tutorApproved: boolean | null })[]>;
   getTutorApplications(tutorId: string): Promise<ProjectApplication[]>;
   hasAppliedToProject(projectId: string, tutorId: string): Promise<boolean>;
-  assignTutorFromApplication(projectId: string, tutorId: string): Promise<Project>;
+  assignTutorFromApplication(projectId: string, tutorId: string): Promise<Project | null>;
   withdrawApplication(projectId: string, tutorId: string): Promise<void>;
   getApplicationCount(projectId: string): Promise<number>;
 
@@ -371,7 +371,22 @@ export class DatabaseStorage implements IStorage {
     return !!existing;
   }
 
-  async assignTutorFromApplication(projectId: string, tutorId: string): Promise<Project> {
+  async assignTutorFromApplication(projectId: string, tutorId: string): Promise<Project | null> {
+    // First verify there's a pending application from this tutor for this project
+    const [pendingApplication] = await db
+      .select()
+      .from(projectApplications)
+      .where(and(
+        eq(projectApplications.projectId, projectId),
+        eq(projectApplications.tutorId, tutorId),
+        eq(projectApplications.status, "pending")
+      ))
+      .limit(1);
+
+    if (!pendingApplication) {
+      return null; // No pending application found
+    }
+
     // Update the project to assign the tutor
     const [updatedProject] = await db
       .update(projects)
