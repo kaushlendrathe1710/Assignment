@@ -731,7 +731,7 @@ export default function Dashboard() {
             <>
               <Card className="bg-white">
                 <CardContent className="p-0">
-                  <div className="rounded-lg border overflow-hidden">
+                  <div className="rounded-lg border overflow-hidden overflow-x-auto">
                     <Table>
                       <TableHeader>
                         <TableRow className="bg-slate-50">
@@ -755,14 +755,16 @@ export default function Dashboard() {
                               <ArrowUpDown className="w-4 h-4 text-slate-400" />
                             </div>
                           </TableHead>
-                          <TableHead className="font-semibold">S Payment</TableHead>
+                          <TableHead className="font-semibold">Payment</TableHead>
                           <TableHead className="font-semibold">Pay Status</TableHead>
+                          <TableHead className="font-semibold">Status</TableHead>
+                          <TableHead className="font-semibold">Actions</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
                         {projects.length === 0 ? (
                           <TableRow>
-                            <TableCell colSpan={6} className="text-center py-16">
+                            <TableCell colSpan={8} className="text-center py-16">
                               <div className="flex flex-col items-center">
                                 <div className="w-16 h-16 bg-slate-100 rounded-2xl flex items-center justify-center mb-4">
                                   <Briefcase className="w-8 h-8 text-slate-400" />
@@ -786,8 +788,7 @@ export default function Dashboard() {
                           sortedProjects.map((project) => (
                             <TableRow 
                               key={project.id} 
-                              className="hover:bg-slate-50 cursor-pointer" 
-                              onClick={() => setLocation(`/project/${project.id}`)}
+                              className="hover:bg-slate-50" 
                               data-testid={`row-project-${project.id}`}
                             >
                               <TableCell className="font-mono text-sm">
@@ -796,7 +797,7 @@ export default function Dashboard() {
                               <TableCell className="font-medium">
                                 {project.title}
                               </TableCell>
-                              <TableCell className="text-slate-600 max-w-[150px] truncate">
+                              <TableCell className="text-slate-600">
                                 {project.subject}
                               </TableCell>
                               <TableCell className="text-slate-600">
@@ -814,12 +815,50 @@ export default function Dashboard() {
                               </TableCell>
                               <TableCell>
                                 <span className={
-                                  project.status === "Completed" ? "text-emerald-600" :
                                   project.status === "Paid" ? "text-green-600" :
                                   "text-slate-600"
                                 }>
                                   {project.status}
                                 </span>
+                              </TableCell>
+                              <TableCell>
+                                <span className={
+                                  project.assignmentStatus === "Completed" ? "text-emerald-600" :
+                                  project.assignmentStatus === "In-Progress" ? "text-blue-600" :
+                                  project.assignmentStatus === "Cancelled" ? "text-red-600" :
+                                  "text-slate-600"
+                                }>
+                                  {project.assignmentStatus}
+                                </span>
+                              </TableCell>
+                              <TableCell>
+                                <div className="flex items-center gap-2">
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="text-purple-600 border-purple-200 hover:bg-purple-50"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      // Chat functionality placeholder
+                                      toast.info("Chat feature coming soon");
+                                    }}
+                                  >
+                                    Chat
+                                  </Button>
+                                  {project.status !== "Paid" && project.status !== "Completed" && (
+                                    <Button
+                                      size="sm"
+                                      className="bg-purple-600 hover:bg-purple-700 text-white"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        // Pay now functionality placeholder
+                                        toast.info("Payment feature coming soon");
+                                      }}
+                                    >
+                                      Pay Now
+                                    </Button>
+                                  )}
+                                </div>
                               </TableCell>
                             </TableRow>
                           ))
