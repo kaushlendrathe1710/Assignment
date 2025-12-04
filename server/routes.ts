@@ -327,6 +327,40 @@ export async function registerRoutes(
     });
   });
 
+  // Update user profile
+  app.patch("/api/user/profile", async (req, res) => {
+    if (!req.session.userId) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    try {
+      const { name, phone, tutorSkills, tutorBio } = req.body;
+      
+      const updatedUser = await storage.updateUser(req.session.userId, {
+        name,
+        phone,
+        tutorSkills,
+        tutorBio
+      });
+
+      res.json({ 
+        user: { 
+          id: updatedUser.id, 
+          email: updatedUser.email, 
+          name: updatedUser.name, 
+          phone: updatedUser.phone, 
+          role: updatedUser.role,
+          tutorApproved: updatedUser.tutorApproved,
+          tutorSkills: updatedUser.tutorSkills,
+          tutorBio: updatedUser.tutorBio
+        }
+      });
+    } catch (error) {
+      console.error("Error updating profile:", error);
+      res.status(500).json({ error: "Failed to update profile" });
+    }
+  });
+
   // Logout
   app.post("/api/auth/logout", async (req, res) => {
     req.session.destroy((err) => {

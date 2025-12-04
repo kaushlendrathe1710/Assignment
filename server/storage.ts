@@ -40,7 +40,7 @@ export interface IStorage {
   // Project Application methods
   applyToProject(projectId: string, tutorId: string): Promise<ProjectApplication>;
   getProjectApplications(projectId: string): Promise<(ProjectApplication & { tutorName: string | null; tutorEmail: string; tutorApproved: boolean | null })[]>;
-  getTutorApplications(tutorId: string): Promise<ProjectApplication[]>;
+  getTutorApplications(tutorId: string): Promise<(ProjectApplication & { project?: Project })[]>;
   hasAppliedToProject(projectId: string, tutorId: string): Promise<boolean>;
   assignTutorFromApplication(projectId: string, tutorId: string): Promise<Project | null>;
   withdrawApplication(projectId: string, tutorId: string): Promise<void>;
@@ -370,12 +370,33 @@ export class DatabaseStorage implements IStorage {
     return applications;
   }
 
-  async getTutorApplications(tutorId: string): Promise<ProjectApplication[]> {
-    return await db
-      .select()
+  async getTutorApplications(tutorId: string): Promise<(ProjectApplication & { project?: Project })[]> {
+    const applications = await db
+      .select({
+        id: projectApplications.id,
+        projectId: projectApplications.projectId,
+        tutorId: projectApplications.tutorId,
+        status: projectApplications.status,
+        appliedAt: projectApplications.appliedAt,
+        updatedAt: projectApplications.updatedAt,
+      })
       .from(projectApplications)
       .where(eq(projectApplications.tutorId, tutorId))
       .orderBy(desc(projectApplications.appliedAt));
+    
+    // Fetch project details for each application
+    const applicationsWithProjects = await Promise.all(
+      applications.map(async (app) => {
+        const [project] = await db
+          .select()
+          .from(projects)
+          .where(eq(projects.id, app.projectId))
+          .limit(1);
+        return { ...app, project };
+      })
+    );
+    
+    return applicationsWithProjects;
   }
 
   async hasAppliedToProject(projectId: string, tutorId: string): Promise<boolean> {
