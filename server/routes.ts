@@ -1367,8 +1367,13 @@ export async function registerRoutes(
         id: t.id, 
         name: t.name, 
         email: t.email,
+        phone: t.phone,
         tutorSkills: t.tutorSkills,
-        tutorBio: t.tutorBio
+        tutorBio: t.tutorBio,
+        tutorStatus: t.tutorStatus,
+        tutorStatusReason: t.tutorStatusReason,
+        tutorStatusUpdatedAt: t.tutorStatusUpdatedAt,
+        createdAt: t.createdAt
       }))});
     } catch (error) {
       console.error("Error fetching tutors:", error);
@@ -1387,11 +1392,78 @@ export async function registerRoutes(
         phone: t.phone,
         tutorSkills: t.tutorSkills,
         tutorBio: t.tutorBio,
+        tutorStatus: t.tutorStatus,
         createdAt: t.createdAt
       }))});
     } catch (error) {
       console.error("Error fetching pending tutors:", error);
       res.status(500).json({ error: "Failed to fetch pending tutors" });
+    }
+  });
+
+  // Get rejected tutors (admin)
+  app.get("/api/admin/tutors/rejected", requireAdmin, async (req, res) => {
+    try {
+      const rejectedTutors = await storage.getRejectedTutors();
+      res.json({ tutors: rejectedTutors.map(t => ({ 
+        id: t.id, 
+        name: t.name, 
+        email: t.email,
+        phone: t.phone,
+        tutorSkills: t.tutorSkills,
+        tutorBio: t.tutorBio,
+        tutorStatus: t.tutorStatus,
+        tutorStatusReason: t.tutorStatusReason,
+        tutorStatusUpdatedAt: t.tutorStatusUpdatedAt,
+        createdAt: t.createdAt
+      }))});
+    } catch (error) {
+      console.error("Error fetching rejected tutors:", error);
+      res.status(500).json({ error: "Failed to fetch rejected tutors" });
+    }
+  });
+
+  // Get blocked tutors (admin)
+  app.get("/api/admin/tutors/blocked", requireAdmin, async (req, res) => {
+    try {
+      const blockedTutors = await storage.getBlockedTutors();
+      res.json({ tutors: blockedTutors.map(t => ({ 
+        id: t.id, 
+        name: t.name, 
+        email: t.email,
+        phone: t.phone,
+        tutorSkills: t.tutorSkills,
+        tutorBio: t.tutorBio,
+        tutorStatus: t.tutorStatus,
+        tutorStatusReason: t.tutorStatusReason,
+        tutorStatusUpdatedAt: t.tutorStatusUpdatedAt,
+        createdAt: t.createdAt
+      }))});
+    } catch (error) {
+      console.error("Error fetching blocked tutors:", error);
+      res.status(500).json({ error: "Failed to fetch blocked tutors" });
+    }
+  });
+
+  // Get deleted tutors (admin)
+  app.get("/api/admin/tutors/deleted", requireAdmin, async (req, res) => {
+    try {
+      const deletedTutors = await storage.getDeletedTutors();
+      res.json({ tutors: deletedTutors.map(t => ({ 
+        id: t.id, 
+        name: t.name, 
+        email: t.email,
+        phone: t.phone,
+        tutorSkills: t.tutorSkills,
+        tutorBio: t.tutorBio,
+        tutorStatus: t.tutorStatus,
+        tutorStatusReason: t.tutorStatusReason,
+        tutorStatusUpdatedAt: t.tutorStatusUpdatedAt,
+        createdAt: t.createdAt
+      }))});
+    } catch (error) {
+      console.error("Error fetching deleted tutors:", error);
+      res.status(500).json({ error: "Failed to fetch deleted tutors" });
     }
   });
 
@@ -1413,7 +1485,8 @@ export async function registerRoutes(
           id: approvedTutor.id, 
           name: approvedTutor.name, 
           email: approvedTutor.email,
-          tutorApproved: approvedTutor.tutorApproved
+          tutorApproved: approvedTutor.tutorApproved,
+          tutorStatus: approvedTutor.tutorStatus
         }
       });
     } catch (error) {
@@ -1422,7 +1495,7 @@ export async function registerRoutes(
     }
   });
 
-  // Reject tutor (admin) - converts back to student
+  // Reject tutor (admin)
   app.post("/api/admin/tutors/:id/reject", requireAdmin, async (req, res) => {
     try {
       const user = await storage.getUser(req.params.id);
@@ -1433,17 +1506,131 @@ export async function registerRoutes(
         return res.status(400).json({ error: "User is not a tutor" });
       }
       
-      const rejectedUser = await storage.rejectTutor(req.params.id);
+      const { reason } = z.object({
+        reason: z.string().optional()
+      }).parse(req.body);
+      
+      const rejectedUser = await storage.rejectTutor(req.params.id, reason);
       res.json({ 
         success: true, 
-        user: { 
+        tutor: { 
           id: rejectedUser.id, 
-          role: rejectedUser.role
+          tutorStatus: rejectedUser.tutorStatus,
+          tutorStatusReason: rejectedUser.tutorStatusReason
         }
       });
     } catch (error) {
       console.error("Error rejecting tutor:", error);
       res.status(500).json({ error: "Failed to reject tutor" });
+    }
+  });
+
+  // Block tutor (admin)
+  app.post("/api/admin/tutors/:id/block", requireAdmin, async (req, res) => {
+    try {
+      const user = await storage.getUser(req.params.id);
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+      if (user.role !== "tutor") {
+        return res.status(400).json({ error: "User is not a tutor" });
+      }
+      
+      const { reason } = z.object({
+        reason: z.string().optional()
+      }).parse(req.body);
+      
+      const blockedTutor = await storage.blockTutor(req.params.id, reason);
+      res.json({ 
+        success: true, 
+        tutor: { 
+          id: blockedTutor.id, 
+          tutorStatus: blockedTutor.tutorStatus,
+          tutorStatusReason: blockedTutor.tutorStatusReason
+        }
+      });
+    } catch (error) {
+      console.error("Error blocking tutor:", error);
+      res.status(500).json({ error: "Failed to block tutor" });
+    }
+  });
+
+  // Unblock tutor (admin)
+  app.post("/api/admin/tutors/:id/unblock", requireAdmin, async (req, res) => {
+    try {
+      const user = await storage.getUser(req.params.id);
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+      if (user.role !== "tutor") {
+        return res.status(400).json({ error: "User is not a tutor" });
+      }
+      
+      const unblockedTutor = await storage.unblockTutor(req.params.id);
+      res.json({ 
+        success: true, 
+        tutor: { 
+          id: unblockedTutor.id, 
+          tutorStatus: unblockedTutor.tutorStatus
+        }
+      });
+    } catch (error) {
+      console.error("Error unblocking tutor:", error);
+      res.status(500).json({ error: "Failed to unblock tutor" });
+    }
+  });
+
+  // Delete tutor (admin) - soft delete
+  app.post("/api/admin/tutors/:id/delete", requireAdmin, async (req, res) => {
+    try {
+      const user = await storage.getUser(req.params.id);
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+      if (user.role !== "tutor") {
+        return res.status(400).json({ error: "User is not a tutor" });
+      }
+      
+      const deletedTutor = await storage.deleteTutor(req.params.id);
+      res.json({ 
+        success: true, 
+        tutor: { 
+          id: deletedTutor.id, 
+          tutorStatus: deletedTutor.tutorStatus
+        }
+      });
+    } catch (error) {
+      console.error("Error deleting tutor:", error);
+      res.status(500).json({ error: "Failed to delete tutor" });
+    }
+  });
+
+  // Restore tutor (admin) - restore from deleted
+  app.post("/api/admin/tutors/:id/restore", requireAdmin, async (req, res) => {
+    try {
+      const user = await storage.getUser(req.params.id);
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+      if (user.role !== "tutor") {
+        return res.status(400).json({ error: "User is not a tutor" });
+      }
+      
+      const { previousStatus } = z.object({
+        previousStatus: z.enum(["pending", "approved", "rejected", "blocked"]).optional()
+      }).parse(req.body);
+      
+      const restoredTutor = await storage.restoreTutor(req.params.id, previousStatus || "pending");
+      res.json({ 
+        success: true, 
+        tutor: { 
+          id: restoredTutor.id, 
+          tutorStatus: restoredTutor.tutorStatus
+        }
+      });
+    } catch (error) {
+      console.error("Error restoring tutor:", error);
+      res.status(500).json({ error: "Failed to restore tutor" });
     }
   });
 

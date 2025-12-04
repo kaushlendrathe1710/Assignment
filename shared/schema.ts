@@ -11,9 +11,12 @@ export const users = pgTable("users", {
   name: text("name"),
   phone: text("phone"),
   role: text("role").default("student").notNull(), // student, tutor, admin, superadmin
-  tutorApproved: boolean("tutor_approved").default(false), // Tutors need admin approval
+  tutorApproved: boolean("tutor_approved").default(false), // Tutors need admin approval (legacy, kept for compatibility)
+  tutorStatus: text("tutor_status").default("pending"), // pending, approved, rejected, blocked, deleted
   tutorSkills: text("tutor_skills"), // Comma-separated subjects/skills for tutors
   tutorBio: text("tutor_bio"), // Short bio for tutors
+  tutorStatusReason: text("tutor_status_reason"), // Reason for rejection/blocking
+  tutorStatusUpdatedAt: timestamp("tutor_status_updated_at"), // When status was last changed
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -23,8 +26,10 @@ export const insertUserSchema = createInsertSchema(users).omit({
 }).extend({
   role: z.enum(["student", "tutor", "admin", "superadmin"]).optional(),
   tutorApproved: z.boolean().optional(),
+  tutorStatus: z.enum(["pending", "approved", "rejected", "blocked", "deleted"]).optional(),
   tutorSkills: z.string().optional(),
   tutorBio: z.string().optional(),
+  tutorStatusReason: z.string().optional(),
 });
 
 export type InsertUser = z.infer<typeof insertUserSchema>;

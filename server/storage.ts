@@ -15,10 +15,19 @@ export interface IStorage {
   updateUser(id: string, data: { name?: string; phone?: string; role?: string; tutorApproved?: boolean; tutorSkills?: string; tutorBio?: string }): Promise<User>;
   
   // Tutor-specific methods
+  getTutorsByStatus(status: string): Promise<User[]>;
   getApprovedTutors(): Promise<User[]>;
   getPendingTutors(): Promise<User[]>;
+  getRejectedTutors(): Promise<User[]>;
+  getBlockedTutors(): Promise<User[]>;
+  getDeletedTutors(): Promise<User[]>;
+  updateTutorStatus(id: string, status: string, reason?: string): Promise<User>;
   approveTutor(id: string): Promise<User>;
-  rejectTutor(id: string): Promise<User>;
+  rejectTutor(id: string, reason?: string): Promise<User>;
+  blockTutor(id: string, reason?: string): Promise<User>;
+  unblockTutor(id: string): Promise<User>;
+  deleteTutor(id: string): Promise<User>;
+  restoreTutor(id: string, previousStatus?: string): Promise<User>;
   
   // Tutor project methods
   getBroadcastedProjects(): Promise<Project[]>;
@@ -119,11 +128,19 @@ export class DatabaseStorage implements IStorage {
   }
 
   // Tutor-specific methods
+  async getTutorsByStatus(status: string): Promise<User[]> {
+    return await db
+      .select()
+      .from(users)
+      .where(and(eq(users.role, "tutor"), eq(users.tutorStatus, status)))
+      .orderBy(desc(users.createdAt));
+  }
+
   async getApprovedTutors(): Promise<User[]> {
     return await db
       .select()
       .from(users)
-      .where(and(eq(users.role, "tutor"), eq(users.tutorApproved, true)))
+      .where(and(eq(users.role, "tutor"), eq(users.tutorStatus, "approved")))
       .orderBy(users.name);
   }
 
@@ -131,23 +148,126 @@ export class DatabaseStorage implements IStorage {
     return await db
       .select()
       .from(users)
-      .where(and(eq(users.role, "tutor"), eq(users.tutorApproved, false)))
+      .where(and(eq(users.role, "tutor"), eq(users.tutorStatus, "pending")))
       .orderBy(users.createdAt);
   }
 
-  async approveTutor(id: string): Promise<User> {
+  async getRejectedTutors(): Promise<User[]> {
+    return await db
+      .select()
+      .from(users)
+      .where(and(eq(users.role, "tutor"), eq(users.tutorStatus, "rejected")))
+      .orderBy(desc(users.createdAt));
+  }
+
+  async getBlockedTutors(): Promise<User[]> {
+    return await db
+      .select()
+      .from(users)
+      .where(and(eq(users.role, "tutor"), eq(users.tutorStatus, "blocked")))
+      .orderBy(desc(users.createdAt));
+  }
+
+  async getDeletedTutors(): Promise<User[]> {
+    return await db
+      .select()
+      .from(users)
+      .where(and(eq(users.role, "tutor"), eq(users.tutorStatus, "deleted")))
+      .orderBy(desc(users.createdAt));
+  }
+
+  async updateTutorStatus(id: string, status: string, reason?: string): Promise<User> {
     const [user] = await db
       .update(users)
-      .set({ tutorApproved: true })
+      .set({ 
+        tutorStatus: status,
+        tutorApproved: status === "approved",
+        tutorStatusReason: reason || null,
+        tutorStatusUpdatedAt: new Date()
+      })
       .where(eq(users.id, id))
       .returning();
     return user;
   }
 
-  async rejectTutor(id: string): Promise<User> {
+  async approveTutor(id: string): Promise<User> {
     const [user] = await db
       .update(users)
-      .set({ role: "student", tutorApproved: false })
+      .set({ 
+        tutorApproved: true, 
+        tutorStatus: "approved",
+        tutorStatusReason: null,
+        tutorStatusUpdatedAt: new Date()
+      })
+      .where(eq(users.id, id))
+      .returning();
+    return user;
+  }
+
+  async rejectTutor(id: string, reason?: string): Promise<User> {
+    const [user] = await db
+      .update(users)
+      .set({ 
+        tutorApproved: false,
+        tutorStatus: "rejected",
+        tutorStatusReason: reason || null,
+        tutorStatusUpdatedAt: new Date()
+      })
+      .where(eq(users.id, id))
+      .returning();
+    return user;
+  }
+
+  async blockTutor(id: string, reason?: string): Promise<User> {
+    const [user] = await db
+      .update(users)
+      .set({ 
+        tutorApproved: false,
+        tutorStatus: "blocked",
+        tutorStatusReason: reason || null,
+        tutorStatusUpdatedAt: new Date()
+      })
+      .where(eq(users.id, id))
+      .returning();
+    return user;
+  }
+
+  async unblockTutor(id: string): Promise<User> {
+    const [user] = await db
+      .update(users)
+      .set({ 
+        tutorApproved: true,
+        tutorStatus: "approved",
+        tutorStatusReason: null,
+        tutorStatusUpdatedAt: new Date()
+      })
+      .where(eq(users.id, id))
+      .returning();
+    return user;
+  }
+
+  async deleteTutor(id: string): Promise<User> {
+    const [user] = await db
+      .update(users)
+      .set({ 
+        tutorApproved: false,
+        tutorStatus: "deleted",
+        tutorStatusUpdatedAt: new Date()
+      })
+      .where(eq(users.id, id))
+      .returning();
+    return user;
+  }
+
+  async restoreTutor(id: string, previousStatus: string = "pending"): Promise<User> {
+    const [user] = await db
+      .update(users)
+      .set({ 
+        tutorApproved: previousStatus === "approved",
+        tutorStatus: previousStatus,
+        tutorStatusReason: null,
+        tutorStatusUpdatedAt: new Date()
+      })
       .where(eq(users.id, id))
       .returning();
     return user;

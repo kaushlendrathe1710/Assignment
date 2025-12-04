@@ -279,6 +279,9 @@ interface Tutor {
   tutorSkills?: string | null;
   tutorBio?: string | null;
   tutorApproved?: boolean;
+  tutorStatus?: string;
+  tutorStatusReason?: string | null;
+  tutorStatusUpdatedAt?: string | null;
   createdAt?: string;
 }
 
@@ -313,7 +316,13 @@ export default function AdminDashboard() {
 
   const [pendingTutors, setPendingTutors] = useState<Tutor[]>([]);
   const [approvedTutors, setApprovedTutors] = useState<Tutor[]>([]);
+  const [rejectedTutors, setRejectedTutors] = useState<Tutor[]>([]);
+  const [blockedTutors, setBlockedTutors] = useState<Tutor[]>([]);
+  const [deletedTutors, setDeletedTutors] = useState<Tutor[]>([]);
   const [tutorSearchQuery, setTutorSearchQuery] = useState("");
+  const [tutorTab, setTutorTab] = useState<"pending" | "approved" | "rejected" | "blocked" | "deleted">("pending");
+  const [tutorActionReason, setTutorActionReason] = useState("");
+  const [showReasonDialog, setShowReasonDialog] = useState<{tutorId: string; action: string} | null>(null);
 
   const projectTabs = [
     "All", "New Assignment", "Approved", "Urgent", "Broadcasted", 
@@ -561,9 +570,12 @@ export default function AdminDashboard() {
 
   const fetchTutors = async () => {
     try {
-      const [pendingRes, approvedRes] = await Promise.all([
+      const [pendingRes, approvedRes, rejectedRes, blockedRes, deletedRes] = await Promise.all([
         fetch("/api/admin/tutors/pending"),
-        fetch("/api/admin/tutors")
+        fetch("/api/admin/tutors"),
+        fetch("/api/admin/tutors/rejected"),
+        fetch("/api/admin/tutors/blocked"),
+        fetch("/api/admin/tutors/deleted")
       ]);
       
       if (pendingRes.ok) {
@@ -574,6 +586,21 @@ export default function AdminDashboard() {
       if (approvedRes.ok) {
         const data = await approvedRes.json();
         setApprovedTutors(data.tutors || []);
+      }
+      
+      if (rejectedRes.ok) {
+        const data = await rejectedRes.json();
+        setRejectedTutors(data.tutors || []);
+      }
+      
+      if (blockedRes.ok) {
+        const data = await blockedRes.json();
+        setBlockedTutors(data.tutors || []);
+      }
+      
+      if (deletedRes.ok) {
+        const data = await deletedRes.json();
+        setDeletedTutors(data.tutors || []);
       }
     } catch (error) {
       console.error("Failed to fetch tutors:", error);
@@ -597,20 +624,98 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleRejectTutor = async (tutorId: string) => {
+  const handleRejectTutor = async (tutorId: string, reason?: string) => {
     try {
       const response = await fetch(`/api/admin/tutors/${tutorId}/reject`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason }),
       });
       if (response.ok) {
         toast.success("Tutor application rejected");
         fetchTutors();
+        setShowReasonDialog(null);
+        setTutorActionReason("");
       } else {
         const data = await response.json();
         toast.error(data.error || "Failed to reject tutor");
       }
     } catch {
       toast.error("Failed to reject tutor");
+    }
+  };
+
+  const handleBlockTutor = async (tutorId: string, reason?: string) => {
+    try {
+      const response = await fetch(`/api/admin/tutors/${tutorId}/block`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason }),
+      });
+      if (response.ok) {
+        toast.success("Tutor blocked successfully");
+        fetchTutors();
+        setShowReasonDialog(null);
+        setTutorActionReason("");
+      } else {
+        const data = await response.json();
+        toast.error(data.error || "Failed to block tutor");
+      }
+    } catch {
+      toast.error("Failed to block tutor");
+    }
+  };
+
+  const handleUnblockTutor = async (tutorId: string) => {
+    try {
+      const response = await fetch(`/api/admin/tutors/${tutorId}/unblock`, {
+        method: "POST",
+      });
+      if (response.ok) {
+        toast.success("Tutor unblocked successfully");
+        fetchTutors();
+      } else {
+        const data = await response.json();
+        toast.error(data.error || "Failed to unblock tutor");
+      }
+    } catch {
+      toast.error("Failed to unblock tutor");
+    }
+  };
+
+  const handleDeleteTutor = async (tutorId: string) => {
+    try {
+      const response = await fetch(`/api/admin/tutors/${tutorId}/delete`, {
+        method: "POST",
+      });
+      if (response.ok) {
+        toast.success("Tutor deleted successfully");
+        fetchTutors();
+      } else {
+        const data = await response.json();
+        toast.error(data.error || "Failed to delete tutor");
+      }
+    } catch {
+      toast.error("Failed to delete tutor");
+    }
+  };
+
+  const handleRestoreTutor = async (tutorId: string, previousStatus?: string) => {
+    try {
+      const response = await fetch(`/api/admin/tutors/${tutorId}/restore`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ previousStatus: previousStatus || "pending" }),
+      });
+      if (response.ok) {
+        toast.success("Tutor restored successfully");
+        fetchTutors();
+      } else {
+        const data = await response.json();
+        toast.error(data.error || "Failed to restore tutor");
+      }
+    } catch {
+      toast.error("Failed to restore tutor");
     }
   };
 
@@ -809,14 +914,28 @@ export default function AdminDashboard() {
   const adminUsers = filteredUsers.filter(u => u.role === "admin" || u.role === "superadmin");
   const tutorUsers = filteredUsers.filter(u => u.role === "tutor");
 
-  const filteredPendingTutors = pendingTutors.filter(t =>
+  const filterTutors = (tutors: Tutor[]) => tutors.filter(t =>
     t.email.toLowerCase().includes(tutorSearchQuery.toLowerCase()) ||
-    (t.name && t.name.toLowerCase().includes(tutorSearchQuery.toLowerCase()))
+    (t.name && t.name.toLowerCase().includes(tutorSearchQuery.toLowerCase())) ||
+    (t.tutorSkills && t.tutorSkills.toLowerCase().includes(tutorSearchQuery.toLowerCase()))
   );
-  const filteredApprovedTutors = approvedTutors.filter(t =>
-    t.email.toLowerCase().includes(tutorSearchQuery.toLowerCase()) ||
-    (t.name && t.name.toLowerCase().includes(tutorSearchQuery.toLowerCase()))
-  );
+  
+  const filteredPendingTutors = filterTutors(pendingTutors);
+  const filteredApprovedTutors = filterTutors(approvedTutors);
+  const filteredRejectedTutors = filterTutors(rejectedTutors);
+  const filteredBlockedTutors = filterTutors(blockedTutors);
+  const filteredDeletedTutors = filterTutors(deletedTutors);
+  
+  const getCurrentTutorList = () => {
+    switch (tutorTab) {
+      case "pending": return filteredPendingTutors;
+      case "approved": return filteredApprovedTutors;
+      case "rejected": return filteredRejectedTutors;
+      case "blocked": return filteredBlockedTutors;
+      case "deleted": return filteredDeletedTutors;
+      default: return filteredPendingTutors;
+    }
+  };
 
   const isSuperAdmin = user?.role === "superadmin";
 
@@ -1410,27 +1529,49 @@ export default function AdminDashboard() {
           )}
 
           {activeTab === "tutors" && (
-            <div className="space-y-6">
-              {/* Pending Tutors */}
+            <div className="space-y-4">
+              {/* Tutor Sub-Tabs */}
+              <div className="flex items-center gap-2 mb-4">
+                {[
+                  { id: "pending", label: "Pending", count: pendingTutors.length, color: "amber" },
+                  { id: "approved", label: "Approved", count: approvedTutors.length, color: "green" },
+                  { id: "rejected", label: "Rejected", count: rejectedTutors.length, color: "red" },
+                  { id: "blocked", label: "Blocked", count: blockedTutors.length, color: "orange" },
+                  { id: "deleted", label: "Deleted", count: deletedTutors.length, color: "slate" },
+                ].map((tab) => (
+                  <Button
+                    key={tab.id}
+                    size="sm"
+                    variant={tutorTab === tab.id ? "default" : "ghost"}
+                    className={
+                      tutorTab === tab.id
+                        ? `bg-${tab.color}-600 hover:bg-${tab.color}-700 text-white`
+                        : "text-slate-400 hover:text-white hover:bg-slate-700"
+                    }
+                    onClick={() => setTutorTab(tab.id as typeof tutorTab)}
+                    data-testid={`tab-tutors-${tab.id}`}
+                  >
+                    {tab.label} ({tab.count})
+                  </Button>
+                ))}
+              </div>
+
+              {/* Search Bar */}
+              <div className="flex items-center justify-between mb-4">
+                <div className="relative">
+                  <Search className="w-4 h-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400" />
+                  <Input
+                    placeholder="Search tutors..."
+                    value={tutorSearchQuery}
+                    onChange={(e) => setTutorSearchQuery(e.target.value)}
+                    className="pl-9 bg-slate-800 border-slate-600 text-white placeholder:text-slate-400 w-72"
+                    data-testid="input-search-tutors"
+                  />
+                </div>
+              </div>
+
+              {/* Tutors Table */}
               <Card className="bg-slate-800 border-slate-700">
-                <CardHeader className="border-b border-slate-700">
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-white flex items-center gap-2">
-                      <GraduationCap className="w-5 h-5 text-amber-400" />
-                      Pending Tutor Applications ({filteredPendingTutors.length})
-                    </CardTitle>
-                    <div className="relative">
-                      <Search className="w-4 h-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400" />
-                      <Input
-                        placeholder="Search tutors..."
-                        value={tutorSearchQuery}
-                        onChange={(e) => setTutorSearchQuery(e.target.value)}
-                        className="pl-9 bg-slate-700 border-slate-600 text-white placeholder:text-slate-400 w-64"
-                        data-testid="input-search-tutors"
-                      />
-                    </div>
-                  </div>
-                </CardHeader>
                 <CardContent className="p-0">
                   <Table>
                     <TableHeader>
@@ -1438,16 +1579,25 @@ export default function AdminDashboard() {
                         <TableHead className="text-slate-300">Tutor</TableHead>
                         <TableHead className="text-slate-300">Phone</TableHead>
                         <TableHead className="text-slate-300">Skills</TableHead>
-                        <TableHead className="text-slate-300">Applied</TableHead>
+                        {(tutorTab === "rejected" || tutorTab === "blocked") && (
+                          <TableHead className="text-slate-300">Reason</TableHead>
+                        )}
+                        <TableHead className="text-slate-300">Date</TableHead>
                         <TableHead className="text-slate-300 text-center">Actions</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {filteredPendingTutors.map((tutor) => (
-                        <TableRow key={tutor.id} className="border-slate-700 hover:bg-slate-700/50" data-testid={`row-pending-tutor-${tutor.id}`}>
+                      {getCurrentTutorList().map((tutor) => (
+                        <TableRow key={tutor.id} className="border-slate-700 hover:bg-slate-700/50" data-testid={`row-tutor-${tutor.id}`}>
                           <TableCell>
                             <div className="flex items-center gap-3">
-                              <div className="w-10 h-10 rounded-full bg-amber-500/20 flex items-center justify-center text-amber-400 font-medium">
+                              <div className={`w-10 h-10 rounded-full flex items-center justify-center font-medium ${
+                                tutorTab === "pending" ? "bg-amber-500/20 text-amber-400" :
+                                tutorTab === "approved" ? "bg-green-500/20 text-green-400" :
+                                tutorTab === "rejected" ? "bg-red-500/20 text-red-400" :
+                                tutorTab === "blocked" ? "bg-orange-500/20 text-orange-400" :
+                                "bg-slate-500/20 text-slate-400"
+                              }`}>
                                 {tutor.name?.charAt(0).toUpperCase() || tutor.email.charAt(0).toUpperCase()}
                               </div>
                               <div>
@@ -1458,35 +1608,130 @@ export default function AdminDashboard() {
                           </TableCell>
                           <TableCell className="text-slate-300">{tutor.phone || "-"}</TableCell>
                           <TableCell className="text-slate-300 max-w-[200px] truncate">{tutor.tutorSkills || "-"}</TableCell>
-                          <TableCell className="text-slate-400">{tutor.createdAt ? formatDate(tutor.createdAt) : "-"}</TableCell>
+                          {(tutorTab === "rejected" || tutorTab === "blocked") && (
+                            <TableCell className="text-slate-400 max-w-[200px] truncate">{tutor.tutorStatusReason || "-"}</TableCell>
+                          )}
+                          <TableCell className="text-slate-400">
+                            {tutor.tutorStatusUpdatedAt ? formatDate(tutor.tutorStatusUpdatedAt) : (tutor.createdAt ? formatDate(tutor.createdAt) : "-")}
+                          </TableCell>
                           <TableCell>
                             <div className="flex items-center justify-center gap-2">
-                              <Button 
-                                size="sm" 
-                                variant="outline"
-                                className="border-green-500 text-green-400 hover:bg-green-500 hover:text-white"
-                                onClick={() => handleApproveTutor(tutor.id)}
-                                data-testid={`button-approve-tutor-${tutor.id}`}
-                              >
-                                <Check className="w-4 h-4 mr-1" /> Approve
-                              </Button>
-                              <Button 
-                                size="sm" 
-                                variant="outline"
-                                className="border-red-500 text-red-400 hover:bg-red-500 hover:text-white"
-                                onClick={() => handleRejectTutor(tutor.id)}
-                                data-testid={`button-reject-tutor-${tutor.id}`}
-                              >
-                                <Trash2 className="w-4 h-4 mr-1" /> Reject
-                              </Button>
+                              {/* Pending Actions */}
+                              {tutorTab === "pending" && (
+                                <>
+                                  <Button 
+                                    size="sm" 
+                                    variant="outline"
+                                    className="border-green-500 text-green-400 hover:bg-green-500 hover:text-white"
+                                    onClick={() => handleApproveTutor(tutor.id)}
+                                    data-testid={`button-approve-${tutor.id}`}
+                                  >
+                                    <Check className="w-4 h-4 mr-1" /> Approve
+                                  </Button>
+                                  <Button 
+                                    size="sm" 
+                                    variant="outline"
+                                    className="border-red-500 text-red-400 hover:bg-red-500 hover:text-white"
+                                    onClick={() => setShowReasonDialog({ tutorId: tutor.id, action: "reject" })}
+                                    data-testid={`button-reject-${tutor.id}`}
+                                  >
+                                    <Trash2 className="w-4 h-4 mr-1" /> Reject
+                                  </Button>
+                                </>
+                              )}
+
+                              {/* Approved Actions */}
+                              {tutorTab === "approved" && (
+                                <>
+                                  <Button 
+                                    size="sm" 
+                                    variant="outline"
+                                    className="border-orange-500 text-orange-400 hover:bg-orange-500 hover:text-white"
+                                    onClick={() => setShowReasonDialog({ tutorId: tutor.id, action: "block" })}
+                                    data-testid={`button-block-${tutor.id}`}
+                                  >
+                                    Block
+                                  </Button>
+                                  <Button 
+                                    size="sm" 
+                                    variant="outline"
+                                    className="border-red-500 text-red-400 hover:bg-red-500 hover:text-white"
+                                    onClick={() => handleDeleteTutor(tutor.id)}
+                                    data-testid={`button-delete-${tutor.id}`}
+                                  >
+                                    Delete
+                                  </Button>
+                                </>
+                              )}
+
+                              {/* Rejected Actions */}
+                              {tutorTab === "rejected" && (
+                                <>
+                                  <Button 
+                                    size="sm" 
+                                    variant="outline"
+                                    className="border-green-500 text-green-400 hover:bg-green-500 hover:text-white"
+                                    onClick={() => handleApproveTutor(tutor.id)}
+                                    data-testid={`button-reconsider-${tutor.id}`}
+                                  >
+                                    Reconsider
+                                  </Button>
+                                  <Button 
+                                    size="sm" 
+                                    variant="outline"
+                                    className="border-red-500 text-red-400 hover:bg-red-500 hover:text-white"
+                                    onClick={() => handleDeleteTutor(tutor.id)}
+                                    data-testid={`button-delete-${tutor.id}`}
+                                  >
+                                    Delete
+                                  </Button>
+                                </>
+                              )}
+
+                              {/* Blocked Actions */}
+                              {tutorTab === "blocked" && (
+                                <>
+                                  <Button 
+                                    size="sm" 
+                                    variant="outline"
+                                    className="border-green-500 text-green-400 hover:bg-green-500 hover:text-white"
+                                    onClick={() => handleUnblockTutor(tutor.id)}
+                                    data-testid={`button-unblock-${tutor.id}`}
+                                  >
+                                    Unblock
+                                  </Button>
+                                  <Button 
+                                    size="sm" 
+                                    variant="outline"
+                                    className="border-red-500 text-red-400 hover:bg-red-500 hover:text-white"
+                                    onClick={() => handleDeleteTutor(tutor.id)}
+                                    data-testid={`button-delete-${tutor.id}`}
+                                  >
+                                    Delete
+                                  </Button>
+                                </>
+                              )}
+
+                              {/* Deleted Actions */}
+                              {tutorTab === "deleted" && (
+                                <Button 
+                                  size="sm" 
+                                  variant="outline"
+                                  className="border-blue-500 text-blue-400 hover:bg-blue-500 hover:text-white"
+                                  onClick={() => handleRestoreTutor(tutor.id)}
+                                  data-testid={`button-restore-${tutor.id}`}
+                                >
+                                  Restore
+                                </Button>
+                              )}
                             </div>
                           </TableCell>
                         </TableRow>
                       ))}
-                      {filteredPendingTutors.length === 0 && (
+                      {getCurrentTutorList().length === 0 && (
                         <TableRow>
-                          <TableCell colSpan={5} className="text-center py-8 text-slate-400">
-                            No pending tutor applications
+                          <TableCell colSpan={tutorTab === "rejected" || tutorTab === "blocked" ? 6 : 5} className="text-center py-8 text-slate-400">
+                            No {tutorTab} tutors found
                           </TableCell>
                         </TableRow>
                       )}
@@ -1495,58 +1740,53 @@ export default function AdminDashboard() {
                 </CardContent>
               </Card>
 
-              {/* Approved Tutors */}
-              <Card className="bg-slate-800 border-slate-700">
-                <CardHeader className="border-b border-slate-700">
-                  <CardTitle className="text-white flex items-center gap-2">
-                    <GraduationCap className="w-5 h-5 text-green-400" />
-                    Approved Tutors ({filteredApprovedTutors.length})
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="p-0">
-                  <Table>
-                    <TableHeader>
-                      <TableRow className="border-slate-700 hover:bg-slate-700/50">
-                        <TableHead className="text-slate-300">Tutor</TableHead>
-                        <TableHead className="text-slate-300">Phone</TableHead>
-                        <TableHead className="text-slate-300">Skills</TableHead>
-                        <TableHead className="text-slate-300">Status</TableHead>
-                        <TableHead className="text-slate-300">Approved</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {filteredApprovedTutors.map((tutor) => (
-                        <TableRow key={tutor.id} className="border-slate-700 hover:bg-slate-700/50" data-testid={`row-approved-tutor-${tutor.id}`}>
-                          <TableCell>
-                            <div className="flex items-center gap-3">
-                              <div className="w-10 h-10 rounded-full bg-green-500/20 flex items-center justify-center text-green-400 font-medium">
-                                {tutor.name?.charAt(0).toUpperCase() || tutor.email.charAt(0).toUpperCase()}
-                              </div>
-                              <div>
-                                <p className="font-medium text-white">{tutor.name || "No name"}</p>
-                                <p className="text-sm text-slate-400">{tutor.email}</p>
-                              </div>
-                            </div>
-                          </TableCell>
-                          <TableCell className="text-slate-300">{tutor.phone || "-"}</TableCell>
-                          <TableCell className="text-slate-300 max-w-[200px] truncate">{tutor.tutorSkills || "-"}</TableCell>
-                          <TableCell>
-                            <Badge className="bg-green-500/20 text-green-400 border-green-500/30">Active</Badge>
-                          </TableCell>
-                          <TableCell className="text-slate-400">{tutor.createdAt ? formatDate(tutor.createdAt) : "-"}</TableCell>
-                        </TableRow>
-                      ))}
-                      {filteredApprovedTutors.length === 0 && (
-                        <TableRow>
-                          <TableCell colSpan={5} className="text-center py-8 text-slate-400">
-                            No approved tutors yet
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </TableBody>
-                  </Table>
-                </CardContent>
-              </Card>
+              {/* Reason Dialog */}
+              {showReasonDialog && (
+                <Dialog open={true} onOpenChange={() => { setShowReasonDialog(null); setTutorActionReason(""); }}>
+                  <DialogContent className="bg-slate-800 border-slate-700">
+                    <DialogHeader>
+                      <DialogTitle className="text-white">
+                        {showReasonDialog.action === "reject" ? "Reject Tutor" : "Block Tutor"}
+                      </DialogTitle>
+                    </DialogHeader>
+                    <div className="space-y-4">
+                      <div>
+                        <Label htmlFor="reason" className="text-slate-300">Reason (optional)</Label>
+                        <Input
+                          id="reason"
+                          value={tutorActionReason}
+                          onChange={(e) => setTutorActionReason(e.target.value)}
+                          placeholder="Enter reason..."
+                          className="bg-slate-700 border-slate-600 text-white placeholder:text-slate-400"
+                          data-testid="input-reason"
+                        />
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <Button 
+                          variant="outline" 
+                          className="border-slate-600 text-slate-300"
+                          onClick={() => { setShowReasonDialog(null); setTutorActionReason(""); }}
+                        >
+                          Cancel
+                        </Button>
+                        <Button 
+                          className={showReasonDialog.action === "reject" ? "bg-red-600 hover:bg-red-700" : "bg-orange-600 hover:bg-orange-700"}
+                          onClick={() => {
+                            if (showReasonDialog.action === "reject") {
+                              handleRejectTutor(showReasonDialog.tutorId, tutorActionReason);
+                            } else {
+                              handleBlockTutor(showReasonDialog.tutorId, tutorActionReason);
+                            }
+                          }}
+                          data-testid="button-confirm-action"
+                        >
+                          {showReasonDialog.action === "reject" ? "Reject Tutor" : "Block Tutor"}
+                        </Button>
+                      </div>
+                    </div>
+                  </DialogContent>
+                </Dialog>
+              )}
             </div>
           )}
 
