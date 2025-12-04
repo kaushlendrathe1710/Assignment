@@ -126,6 +126,7 @@ initSessionTable();
 
 // Session middleware with custom Drizzle store
 const isProduction = process.env.NODE_ENV === "production";
+const isReplit = process.env.REPL_ID !== undefined;
 
 app.set("trust proxy", 1);
 
@@ -133,15 +134,15 @@ app.use(
   session({
     store: new DrizzleSessionStore(),
     secret: process.env.SESSION_SECRET || "resumake-secret-key-2024",
-    resave: true,
+    resave: false,
     saveUninitialized: false,
     rolling: true,
     name: "resumake.sid",
     cookie: {
       httpOnly: true,
-      secure: isProduction,
+      secure: isProduction || isReplit,
       maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
-      sameSite: isProduction ? "none" : "lax",
+      sameSite: (isProduction || isReplit) ? "none" : "lax",
       path: "/",
     },
   }),
