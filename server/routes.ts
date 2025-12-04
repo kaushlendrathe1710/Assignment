@@ -1897,6 +1897,253 @@ export async function registerRoutes(
     }
   });
 
+  // =============== SOLUTION SUBMISSION ROUTES ===============
+
+  // Tutor: Submit solution files for a project
+  app.post("/api/tutor/projects/:id/submit-solution", requireApprovedTutor, upload.array("files", 10), async (req, res) => {
+    try {
+      const projectId = req.params.id;
+      const tutorId = req.session.userId!;
+
+      // Verify the project exists and is assigned to this tutor
+      const project = await storage.getProject(projectId);
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+
+      if (project.assignedTo !== tutorId) {
+        return res.status(403).json({ error: "You are not assigned to this project" });
+      }
+
+      // Check if project is in a submittable state (In-Progress or Change Order)
+      if (project.assignmentStatus !== "In-Progress" && project.assignmentStatus !== "Change Order") {
+        return res.status(400).json({ error: "Project is not in a submittable state" });
+      }
+
+      const files = req.files as Express.Multer.File[];
+      if (!files || files.length === 0) {
+        return res.status(400).json({ error: "No files uploaded" });
+      }
+
+      // Create a new submission
+      const submission = await storage.createSolutionSubmission(projectId, tutorId);
+
+      // Add files to the submission
+      const solutionFiles = [];
+      for (const file of files) {
+        const solutionFile = await storage.addSolutionFile({
+          submissionId: submission.id,
+          fileName: file.originalname,
+          fileUrl: `/uploads/${file.filename}`,
+          fileSize: file.size,
+        });
+        solutionFiles.push(solutionFile);
+      }
+
+      // Update project status to Completed (pending review)
+      await storage.updateProject(projectId, { assignmentStatus: "Completed" });
+
+      res.json({ 
+        success: true, 
+        submission,
+        files: solutionFiles,
+        message: "Solution submitted successfully. Awaiting admin review."
+      });
+    } catch (error) {
+      console.error("Error submitting solution:", error);
+      res.status(500).json({ error: "Failed to submit solution" });
+    }
+  });
+
+  // Tutor: Get change order projects (rejected submissions needing revision)
+  app.get("/api/tutor/projects/change-order", requireApprovedTutor, async (req, res) => {
+    try {
+      const changeOrderProjects = await storage.getChangeOrderProjectsForTutor(req.session.userId!);
+      res.json({ projects: changeOrderProjects });
+    } catch (error) {
+      console.error("Error fetching change order projects:", error);
+      res.status(500).json({ error: "Failed to fetch change order projects" });
+    }
+  });
+
+  // Get submissions for a project (tutor or admin)
+  app.get("/api/projects/:id/submissions", async (req, res) => {
+    try {
+      if (!req.session.userId) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+
+      const project = await storage.getProject(req.params.id);
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+
+      const user = await storage.getUser(req.session.userId);
+      if (!user) {
+        return res.status(401).json({ error: "User not found" });
+      }
+
+      // Only assigned tutor or admin can view submissions
+      const isAdmin = user.role === "admin" || user.role === "superadmin";
+      const isAssignedTutor = user.role === "tutor" && project.assignedTo === user.id;
+      
+      if (!isAdmin && !isAssignedTutor) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+
+      const submissions = await storage.getSubmissionsByProject(req.params.id);
+      
+      // Get files for each submission
+      const submissionsWithFiles = await Promise.all(
+        submissions.map(async (sub) => {
+          const files = await storage.getSolutionFiles(sub.id);
+          return { ...sub, files };
+        })
+      );
+
+      res.json({ submissions: submissionsWithFiles });
+    } catch (error) {
+      console.error("Error fetching submissions:", error);
+      res.status(500).json({ error: "Failed to fetch submissions" });
+    }
+  });
+
+  // Get files for a specific submission
+  app.get("/api/submissions/:id/files", async (req, res) => {
+    try {
+      if (!req.session.userId) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+
+      const submission = await storage.getSolutionSubmission(req.params.id);
+      if (!submission) {
+        return res.status(404).json({ error: "Submission not found" });
+      }
+
+      const project = await storage.getProject(submission.projectId);
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+
+      const user = await storage.getUser(req.session.userId);
+      if (!user) {
+        return res.status(401).json({ error: "User not found" });
+      }
+
+      // Only assigned tutor or admin can view submission files
+      const isAdmin = user.role === "admin" || user.role === "superadmin";
+      const isAssignedTutor = user.role === "tutor" && project.assignedTo === user.id;
+      
+      if (!isAdmin && !isAssignedTutor) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+
+      const files = await storage.getSolutionFiles(req.params.id);
+      res.json({ files });
+    } catch (error) {
+      console.error("Error fetching submission files:", error);
+      res.status(500).json({ error: "Failed to fetch submission files" });
+    }
+  });
+
+  // Admin: Accept a submission
+  app.post("/api/admin/submissions/:id/accept", requireAdmin, async (req, res) => {
+    try {
+      const { notes } = z.object({
+        notes: z.string().optional()
+      }).parse(req.body);
+
+      const submission = await storage.getSolutionSubmission(req.params.id);
+      if (!submission) {
+        return res.status(404).json({ error: "Submission not found" });
+      }
+
+      if (submission.status !== "pending_review") {
+        return res.status(400).json({ error: "Submission has already been reviewed" });
+      }
+
+      // Accept the submission
+      const updatedSubmission = await storage.acceptSubmission(
+        req.params.id, 
+        req.session.userId!, 
+        notes
+      );
+
+      // Update project status to Accepted
+      await storage.updateProject(submission.projectId, { assignmentStatus: "Accepted" });
+
+      res.json({ 
+        success: true, 
+        submission: updatedSubmission,
+        message: "Submission accepted successfully"
+      });
+    } catch (error) {
+      console.error("Error accepting submission:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: "Failed to accept submission" });
+    }
+  });
+
+  // Admin: Reject a submission
+  app.post("/api/admin/submissions/:id/reject", requireAdmin, async (req, res) => {
+    try {
+      const { reason, notes } = z.object({
+        reason: z.string().min(1, "Rejection reason is required"),
+        notes: z.string().optional()
+      }).parse(req.body);
+
+      const submission = await storage.getSolutionSubmission(req.params.id);
+      if (!submission) {
+        return res.status(404).json({ error: "Submission not found" });
+      }
+
+      if (submission.status !== "pending_review") {
+        return res.status(400).json({ error: "Submission has already been reviewed" });
+      }
+
+      // Reject the submission
+      const updatedSubmission = await storage.rejectSubmission(
+        req.params.id, 
+        req.session.userId!, 
+        reason,
+        notes
+      );
+
+      // Update project status to Change Order (needs resubmission)
+      await storage.updateProject(submission.projectId, { assignmentStatus: "Change Order" });
+
+      res.json({ 
+        success: true, 
+        submission: updatedSubmission,
+        message: "Submission rejected. Tutor will need to resubmit."
+      });
+    } catch (error) {
+      console.error("Error rejecting submission:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: "Failed to reject submission" });
+    }
+  });
+
+  // Admin: Get latest submission for a project
+  app.get("/api/admin/projects/:id/latest-submission", requireAdmin, async (req, res) => {
+    try {
+      const submission = await storage.getLatestSubmission(req.params.id);
+      if (!submission) {
+        return res.json({ submission: null });
+      }
+
+      const files = await storage.getSolutionFiles(submission.id);
+      res.json({ submission: { ...submission, files } });
+    } catch (error) {
+      console.error("Error fetching latest submission:", error);
+      res.status(500).json({ error: "Failed to fetch latest submission" });
+    }
+  });
+
   // Cleanup expired OTPs periodically (run every hour)
   setInterval(async () => {
     try {
