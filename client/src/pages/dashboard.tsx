@@ -729,61 +729,61 @@ export default function Dashboard() {
 
           {activeTab === "projects-view" && (
             <>
-              {projects.length === 0 ? (
-                <Card className="border-dashed border-2 border-slate-300 bg-white">
-                  <CardContent className="flex flex-col items-center justify-center py-20">
-                    <div className="w-20 h-20 bg-slate-100 rounded-2xl flex items-center justify-center mb-6">
-                      <Briefcase className="w-10 h-10 text-slate-400" />
-                    </div>
-                    <h3 className="text-2xl font-bold text-slate-800 mb-2">No projects yet</h3>
-                    <p className="text-slate-500 mb-8 text-center max-w-md">
-                      Post your first academic project to get started. Our experts will help you with your assignments.
-                    </p>
-                    <Button 
-                      size="lg" 
-                      className="shadow-lg bg-amber-500 hover:bg-amber-600"
-                      onClick={() => {
-                        setProjectsExpanded(true);
-                        setActiveTab("projects-post");
-                      }}
-                    >
-                      <Send className="w-5 h-5 mr-2" /> Post Your First Project
-                    </Button>
-                  </CardContent>
-                </Card>
-              ) : (
-                <Card className="bg-white">
-                  <CardContent className="p-0">
-                    <div className="rounded-lg border overflow-hidden">
-                      <Table>
-                        <TableHeader>
-                          <TableRow className="bg-slate-50">
-                            <TableHead 
-                              className="font-semibold cursor-pointer hover:bg-slate-100"
-                              onClick={() => toggleProjectSort("assignmentId")}
-                            >
-                              <div className="flex items-center gap-1">
-                                Assignment Id
-                                <ArrowUpDown className="w-4 h-4 text-slate-400" />
+              <Card className="bg-white">
+                <CardContent className="p-0">
+                  <div className="rounded-lg border overflow-hidden">
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="bg-slate-50">
+                          <TableHead 
+                            className="font-semibold cursor-pointer hover:bg-slate-100"
+                            onClick={() => toggleProjectSort("assignmentId")}
+                          >
+                            <div className="flex items-center gap-1">
+                              Assignment Id
+                              <ArrowUpDown className="w-4 h-4 text-slate-400" />
+                            </div>
+                          </TableHead>
+                          <TableHead className="font-semibold">Assignment Title</TableHead>
+                          <TableHead className="font-semibold">Subject</TableHead>
+                          <TableHead 
+                            className="font-semibold cursor-pointer hover:bg-slate-100"
+                            onClick={() => toggleProjectSort("deadline")}
+                          >
+                            <div className="flex items-center gap-1">
+                              Deadline
+                              <ArrowUpDown className="w-4 h-4 text-slate-400" />
+                            </div>
+                          </TableHead>
+                          <TableHead className="font-semibold">S Payment</TableHead>
+                          <TableHead className="font-semibold">Pay Status</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {projects.length === 0 ? (
+                          <TableRow>
+                            <TableCell colSpan={6} className="text-center py-16">
+                              <div className="flex flex-col items-center">
+                                <div className="w-16 h-16 bg-slate-100 rounded-2xl flex items-center justify-center mb-4">
+                                  <Briefcase className="w-8 h-8 text-slate-400" />
+                                </div>
+                                <h3 className="text-lg font-semibold text-slate-700 mb-2">No projects yet</h3>
+                                <p className="text-slate-500 mb-4 text-sm">Post your first project to see it here</p>
+                                <Button 
+                                  size="sm" 
+                                  className="bg-amber-500 hover:bg-amber-600"
+                                  onClick={() => {
+                                    setProjectsExpanded(true);
+                                    setActiveTab("projects-post");
+                                  }}
+                                >
+                                  <Send className="w-4 h-4 mr-2" /> Post Project
+                                </Button>
                               </div>
-                            </TableHead>
-                            <TableHead className="font-semibold">Assignment Title</TableHead>
-                            <TableHead className="font-semibold">Subject</TableHead>
-                            <TableHead 
-                              className="font-semibold cursor-pointer hover:bg-slate-100"
-                              onClick={() => toggleProjectSort("deadline")}
-                            >
-                              <div className="flex items-center gap-1">
-                                Deadline
-                                <ArrowUpDown className="w-4 h-4 text-slate-400" />
-                              </div>
-                            </TableHead>
-                            <TableHead className="font-semibold">S Payment</TableHead>
-                            <TableHead className="font-semibold">Pay Status</TableHead>
+                            </TableCell>
                           </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {sortedProjects.map((project) => (
+                        ) : (
+                          sortedProjects.map((project) => (
                             <TableRow 
                               key={project.id} 
                               className="hover:bg-slate-50 cursor-pointer" 
@@ -822,13 +822,13 @@ export default function Dashboard() {
                                 </span>
                               </TableCell>
                             </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
+                          ))
+                        )}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </CardContent>
+              </Card>
             </>
           )}
 
