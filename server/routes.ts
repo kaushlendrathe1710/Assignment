@@ -1241,12 +1241,12 @@ export async function registerRoutes(
       }
 
       const updateData = z.object({
-        status: z.enum(["Un-Paid", "Paid", "In-Progress", "Completed"]).optional(),
-        assignmentStatus: z.enum(["Pending", "In-Progress", "Completed"]).optional(),
+        status: z.enum(["Un-Paid", "Paid", "In-Progress", "Completed", "Accepted", "Rejected", "Cancelled"]).optional(),
+        assignmentStatus: z.enum(["Pending", "Approved", "Urgent", "Broadcasted", "In-Progress", "Completed", "Accepted", "Rejected", "Cancelled"]).optional(),
         assignedTo: z.string().max(100).nullable().optional(),
         assignedCoAdmin: z.string().uuid().nullable().optional(),
-        tutorPayment: z.string().max(200).nullable().optional(),
-        sPayment: z.string().max(200).nullable().optional(),
+        tutorPayment: z.number().nullable().optional(),
+        sPayment: z.number().nullable().optional(),
         feedbackReview: z.string().max(1000).nullable().optional(),
         additionalNotes: z.string().max(2000).nullable().optional(),
       }).strict().parse(req.body);

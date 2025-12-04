@@ -306,29 +306,32 @@ export default function AdminDashboard() {
 
   const filteredAndSortedProjects = projects
     .filter(p => {
-      // Tab filter - maps tabs to status/assignmentStatus values
-      // Checks both fields for flexibility with varying backend implementations
+      // Tab filter - maps tabs to assignmentStatus values
+      // All: shows all projects
+      // New Assignment: projects pending admin approval (assignmentStatus = "Pending")
+      // Approved: admin approved projects (assignmentStatus = "Approved")
+      // Cancelled: admin cancelled projects (assignmentStatus = "Cancelled")
       if (projectTab !== "All") {
         const matchesTab = (() => {
           switch (projectTab) {
             case "New Assignment":
-              return p.assignmentStatus === "Pending" && p.status === "Un-Paid";
+              return p.assignmentStatus === "Pending";
             case "Approved":
-              return p.status === "Paid" || p.assignmentStatus === "Approved";
+              return p.assignmentStatus === "Approved";
             case "Urgent":
               return p.assignmentStatus === "Urgent";
             case "Broadcasted":
               return p.assignmentStatus === "Broadcasted";
             case "Assigned":
-              return p.assignmentStatus === "In-Progress" || (p.assignedTo && p.assignedTo.length > 0);
+              return p.assignmentStatus === "In-Progress";
             case "Completed":
-              return p.assignmentStatus === "Completed" || p.status === "Completed";
+              return p.assignmentStatus === "Completed";
             case "Accepted":
-              return p.assignmentStatus === "Accepted" || p.status === "Accepted";
+              return p.assignmentStatus === "Accepted";
             case "Rejected":
-              return p.assignmentStatus === "Rejected" || p.status === "Rejected";
+              return p.assignmentStatus === "Rejected";
             case "Cancelled":
-              return p.assignmentStatus === "Cancelled" || p.status === "Cancelled";
+              return p.assignmentStatus === "Cancelled";
             default:
               return true;
           }
@@ -377,6 +380,24 @@ export default function AdminDashboard() {
     return projectSortDir === "asc" 
       ? <ChevronUp className="w-3 h-3" /> 
       : <ChevronDown className="w-3 h-3" />;
+  };
+
+  const handleApproveProject = async (projectId: string) => {
+    try {
+      const response = await fetch(`/api/admin/projects/${projectId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ assignmentStatus: "Approved" }),
+      });
+      if (response.ok) {
+        toast.success("Project approved successfully");
+        fetchProjects();
+      } else {
+        toast.error("Failed to approve project");
+      }
+    } catch {
+      toast.error("Failed to approve project");
+    }
   };
 
   const handleCancelProject = async (projectId: string) => {
@@ -1166,36 +1187,60 @@ export default function AdminDashboard() {
                               </DropdownMenu>
                             </TableCell>
                             <TableCell>
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
+                              {projectTab === "New Assignment" ? (
+                                <div className="flex items-center gap-2">
                                   <Button 
-                                    size="icon" 
-                                    variant="ghost" 
-                                    className="text-slate-400 hover:text-white h-8 w-8"
-                                    data-testid={`button-actions-${project.id}`}
+                                    size="sm" 
+                                    className="bg-emerald-600 hover:bg-emerald-700 text-white h-7 px-3"
+                                    onClick={() => handleApproveProject(project.id)}
+                                    data-testid={`button-approve-${project.id}`}
                                   >
-                                    <MoreVertical className="w-4 h-4" />
+                                    <Check className="w-3 h-3 mr-1" />
+                                    Approve
                                   </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent className="bg-slate-800 border-slate-700">
-                                  <DropdownMenuItem 
-                                    className="text-slate-300 hover:text-white hover:bg-slate-700 cursor-pointer"
-                                    onClick={() => { setSelectedProject(project); setEditingProject(true); }}
-                                    data-testid={`menu-manage-${project.id}`}
-                                  >
-                                    <Edit className="w-4 h-4 mr-2" />
-                                    Manage
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem 
-                                    className="text-red-400 hover:text-red-300 hover:bg-slate-700 cursor-pointer"
+                                  <Button 
+                                    size="sm" 
+                                    variant="outline"
+                                    className="border-red-500 text-red-400 hover:bg-red-500 hover:text-white h-7 px-3"
                                     onClick={() => handleCancelProject(project.id)}
-                                    data-testid={`menu-cancel-${project.id}`}
+                                    data-testid={`button-cancel-${project.id}`}
                                   >
-                                    <Trash2 className="w-4 h-4 mr-2" />
-                                    Cancel Project
-                                  </DropdownMenuItem>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
+                                    <Trash2 className="w-3 h-3 mr-1" />
+                                    Cancel
+                                  </Button>
+                                </div>
+                              ) : (
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button 
+                                      size="icon" 
+                                      variant="ghost" 
+                                      className="text-slate-400 hover:text-white h-8 w-8"
+                                      data-testid={`button-actions-${project.id}`}
+                                    >
+                                      <MoreVertical className="w-4 h-4" />
+                                    </Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent className="bg-slate-800 border-slate-700">
+                                    <DropdownMenuItem 
+                                      className="text-slate-300 hover:text-white hover:bg-slate-700 cursor-pointer"
+                                      onClick={() => { setSelectedProject(project); setEditingProject(true); }}
+                                      data-testid={`menu-manage-${project.id}`}
+                                    >
+                                      <Edit className="w-4 h-4 mr-2" />
+                                      Manage
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem 
+                                      className="text-red-400 hover:text-red-300 hover:bg-slate-700 cursor-pointer"
+                                      onClick={() => handleCancelProject(project.id)}
+                                      data-testid={`menu-cancel-${project.id}`}
+                                    >
+                                      <Trash2 className="w-4 h-4 mr-2" />
+                                      Cancel Project
+                                    </DropdownMenuItem>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              )}
                             </TableCell>
                           </TableRow>
                         ))}
