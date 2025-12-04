@@ -12,7 +12,18 @@ export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
   getUserByEmail(email: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
-  updateUser(id: string, data: { name?: string; phone?: string; role?: string }): Promise<User>;
+  updateUser(id: string, data: { name?: string; phone?: string; role?: string; tutorApproved?: boolean; tutorSkills?: string; tutorBio?: string }): Promise<User>;
+  
+  // Tutor-specific methods
+  getApprovedTutors(): Promise<User[]>;
+  getPendingTutors(): Promise<User[]>;
+  approveTutor(id: string): Promise<User>;
+  rejectTutor(id: string): Promise<User>;
+  
+  // Tutor project methods
+  getBroadcastedProjects(): Promise<Project[]>;
+  getProjectsAssignedToTutor(tutorId: string): Promise<Project[]>;
+  claimProject(projectId: string, tutorId: string): Promise<Project | null>;
 
   // OTP methods
   createOtpCode(otpCode: InsertOtpCode): Promise<OtpCode>;
@@ -98,13 +109,86 @@ export class DatabaseStorage implements IStorage {
     return user;
   }
 
-  async updateUser(id: string, data: { name?: string; phone?: string; role?: string }): Promise<User> {
+  async updateUser(id: string, data: { name?: string; phone?: string; role?: string; tutorApproved?: boolean; tutorSkills?: string; tutorBio?: string }): Promise<User> {
     const [user] = await db
       .update(users)
       .set(data)
       .where(eq(users.id, id))
       .returning();
     return user;
+  }
+
+  // Tutor-specific methods
+  async getApprovedTutors(): Promise<User[]> {
+    return await db
+      .select()
+      .from(users)
+      .where(and(eq(users.role, "tutor"), eq(users.tutorApproved, true)))
+      .orderBy(users.name);
+  }
+
+  async getPendingTutors(): Promise<User[]> {
+    return await db
+      .select()
+      .from(users)
+      .where(and(eq(users.role, "tutor"), eq(users.tutorApproved, false)))
+      .orderBy(users.createdAt);
+  }
+
+  async approveTutor(id: string): Promise<User> {
+    const [user] = await db
+      .update(users)
+      .set({ tutorApproved: true })
+      .where(eq(users.id, id))
+      .returning();
+    return user;
+  }
+
+  async rejectTutor(id: string): Promise<User> {
+    const [user] = await db
+      .update(users)
+      .set({ role: "student", tutorApproved: false })
+      .where(eq(users.id, id))
+      .returning();
+    return user;
+  }
+
+  // Tutor project methods
+  async getBroadcastedProjects(): Promise<Project[]> {
+    return await db
+      .select()
+      .from(projects)
+      .where(and(
+        eq(projects.assignmentStatus, "Broadcasted"),
+        sql`${projects.assignedTo} IS NULL`
+      ))
+      .orderBy(desc(projects.createdAt));
+  }
+
+  async getProjectsAssignedToTutor(tutorId: string): Promise<Project[]> {
+    return await db
+      .select()
+      .from(projects)
+      .where(eq(projects.assignedTo, tutorId))
+      .orderBy(desc(projects.createdAt));
+  }
+
+  async claimProject(projectId: string, tutorId: string): Promise<Project | null> {
+    // Atomic update - only claim if still unclaimed (assignedTo IS NULL)
+    const [updated] = await db
+      .update(projects)
+      .set({ 
+        assignedTo: tutorId, 
+        assignmentStatus: "In-Progress",
+        updatedAt: new Date()
+      })
+      .where(and(
+        eq(projects.id, projectId),
+        eq(projects.assignmentStatus, "Broadcasted"),
+        sql`${projects.assignedTo} IS NULL`
+      ))
+      .returning();
+    return updated || null;
   }
 
   // OTP methods

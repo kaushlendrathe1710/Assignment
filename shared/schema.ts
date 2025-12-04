@@ -4,12 +4,16 @@ import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
 // Users table - stores authenticated users
+// User types: student (default), tutor (needs approval), admin, superadmin
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   email: text("email").notNull().unique(),
   name: text("name"),
   phone: text("phone"),
-  role: text("role").default("user").notNull(), // user, admin, superadmin
+  role: text("role").default("student").notNull(), // student, tutor, admin, superadmin
+  tutorApproved: boolean("tutor_approved").default(false), // Tutors need admin approval
+  tutorSkills: text("tutor_skills"), // Comma-separated subjects/skills for tutors
+  tutorBio: text("tutor_bio"), // Short bio for tutors
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -17,7 +21,10 @@ export const insertUserSchema = createInsertSchema(users).omit({
   id: true,
   createdAt: true,
 }).extend({
-  role: z.string().optional(),
+  role: z.enum(["student", "tutor", "admin", "superadmin"]).optional(),
+  tutorApproved: z.boolean().optional(),
+  tutorSkills: z.string().optional(),
+  tutorBio: z.string().optional(),
 });
 
 export type InsertUser = z.infer<typeof insertUserSchema>;

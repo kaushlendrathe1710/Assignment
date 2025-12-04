@@ -74,6 +74,34 @@ async function requireSuperAdmin(req: Request, res: Response, next: NextFunction
   next();
 }
 
+// Middleware to check if user is an approved tutor
+async function requireApprovedTutor(req: Request, res: Response, next: NextFunction) {
+  if (!req.session.userId) {
+    return res.status(401).json({ error: "Not authenticated" });
+  }
+  
+  const user = await storage.getUser(req.session.userId);
+  if (!user || user.role !== "tutor" || !user.tutorApproved) {
+    return res.status(403).json({ error: "Access denied. Approved tutor privileges required." });
+  }
+  
+  next();
+}
+
+// Middleware to check if user is a student
+async function requireStudent(req: Request, res: Response, next: NextFunction) {
+  if (!req.session.userId) {
+    return res.status(401).json({ error: "Not authenticated" });
+  }
+  
+  const user = await storage.getUser(req.session.userId);
+  if (!user || user.role !== "student") {
+    return res.status(403).json({ error: "Access denied. Student privileges required." });
+  }
+  
+  next();
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
@@ -138,7 +166,7 @@ export async function registerRoutes(
       
       if (!user) {
         // Check if this is the super admin email
-        const role = email === SUPER_ADMIN_EMAIL ? "superadmin" : "user";
+        const role = email === SUPER_ADMIN_EMAIL ? "superadmin" : "student";
         user = await storage.createUser({ email, role });
         isNewUser = true;
       } else if (email === SUPER_ADMIN_EMAIL && user.role !== "superadmin") {
@@ -147,17 +175,33 @@ export async function registerRoutes(
       }
 
       // Check if user needs to complete registration (no name or phone)
+      // For tutors, also check if they have filled out tutor details
       const needsRegistration = !user.name || !user.phone;
+      const needsRoleSelection = isNewUser; // New users need to choose student or tutor
       const isAdmin = user.role === "admin" || user.role === "superadmin";
+      const isTutor = user.role === "tutor";
+      const tutorApproved = user.tutorApproved || false;
 
       // Set session
       req.session.userId = user.id;
 
       res.json({ 
         success: true, 
-        user: { id: user.id, email: user.email, name: user.name, phone: user.phone, role: user.role },
+        user: { 
+          id: user.id, 
+          email: user.email, 
+          name: user.name, 
+          phone: user.phone, 
+          role: user.role,
+          tutorApproved: user.tutorApproved,
+          tutorSkills: user.tutorSkills,
+          tutorBio: user.tutorBio
+        },
         needsRegistration,
-        isAdmin
+        needsRoleSelection,
+        isAdmin,
+        isTutor,
+        tutorApproved
       });
     } catch (error) {
       console.error("Error in verify-otp:", error);
@@ -168,23 +212,62 @@ export async function registerRoutes(
     }
   });
 
-  // Complete registration (add name and phone)
+  // Complete registration (add name, phone, and optionally role selection)
   app.post("/api/auth/complete-registration", async (req, res) => {
     try {
       if (!req.session.userId) {
         return res.status(401).json({ error: "Not authenticated" });
       }
 
-      const { name, phone } = z.object({
+      const { name, phone, role, tutorSkills, tutorBio } = z.object({
         name: z.string().min(2, "Name must be at least 2 characters"),
         phone: z.string().min(10, "Please enter a valid phone number with country code"),
+        role: z.enum(["student", "tutor"]).optional(),
+        tutorSkills: z.string().optional(),
+        tutorBio: z.string().optional(),
       }).parse(req.body);
 
-      const user = await storage.updateUser(req.session.userId, { name, phone });
+      // Get existing user to check their current role
+      const existingUser = await storage.getUser(req.session.userId);
+      if (!existingUser) {
+        return res.status(404).json({ error: "User not found" });
+      }
+
+      // Only allow role change if user is currently a student (new users)
+      // Admins and superadmins cannot change their role through this endpoint
+      const updateData: any = { name, phone };
+      
+      if (role && (existingUser.role === "student" || existingUser.role === "user")) {
+        updateData.role = role;
+        
+        // If becoming a tutor, set tutorApproved to false (needs admin approval)
+        if (role === "tutor") {
+          updateData.tutorApproved = false;
+          if (tutorSkills) updateData.tutorSkills = tutorSkills;
+          if (tutorBio) updateData.tutorBio = tutorBio;
+        }
+      }
+
+      const user = await storage.updateUser(req.session.userId, updateData);
+
+      const isAdmin = user.role === "admin" || user.role === "superadmin";
+      const isTutor = user.role === "tutor";
 
       res.json({ 
         success: true, 
-        user: { id: user.id, email: user.email, name: user.name, phone: user.phone }
+        user: { 
+          id: user.id, 
+          email: user.email, 
+          name: user.name, 
+          phone: user.phone,
+          role: user.role,
+          tutorApproved: user.tutorApproved,
+          tutorSkills: user.tutorSkills,
+          tutorBio: user.tutorBio
+        },
+        isAdmin,
+        isTutor,
+        tutorApproved: user.tutorApproved
       });
     } catch (error) {
       console.error("Error in complete-registration:", error);
@@ -208,11 +291,24 @@ export async function registerRoutes(
 
     const needsRegistration = !user.name || !user.phone;
     const isAdmin = user.role === "admin" || user.role === "superadmin";
+    const isTutor = user.role === "tutor";
+    const tutorApproved = user.tutorApproved || false;
 
     res.json({ 
-      user: { id: user.id, email: user.email, name: user.name, phone: user.phone, role: user.role },
+      user: { 
+        id: user.id, 
+        email: user.email, 
+        name: user.name, 
+        phone: user.phone, 
+        role: user.role,
+        tutorApproved: user.tutorApproved,
+        tutorSkills: user.tutorSkills,
+        tutorBio: user.tutorBio
+      },
       needsRegistration,
-      isAdmin
+      isAdmin,
+      isTutor,
+      tutorApproved
     });
   });
 
@@ -1263,15 +1359,221 @@ export async function registerRoutes(
     }
   });
 
-  // Get tutors list for assignment (admin) - returns users with admin/superadmin role
+  // Get tutors list for assignment (admin) - returns approved tutors
   app.get("/api/admin/tutors", requireAdmin, async (req, res) => {
     try {
-      const users = await storage.getAllUsers();
-      const tutors = users.filter(u => u.role === "admin" || u.role === "superadmin");
-      res.json({ tutors: tutors.map(t => ({ id: t.id, name: t.name, email: t.email })) });
+      const approvedTutors = await storage.getApprovedTutors();
+      res.json({ tutors: approvedTutors.map(t => ({ 
+        id: t.id, 
+        name: t.name, 
+        email: t.email,
+        tutorSkills: t.tutorSkills,
+        tutorBio: t.tutorBio
+      }))});
     } catch (error) {
       console.error("Error fetching tutors:", error);
       res.status(500).json({ error: "Failed to fetch tutors" });
+    }
+  });
+
+  // Get pending tutors (admin) - tutors awaiting approval
+  app.get("/api/admin/tutors/pending", requireAdmin, async (req, res) => {
+    try {
+      const pendingTutors = await storage.getPendingTutors();
+      res.json({ tutors: pendingTutors.map(t => ({ 
+        id: t.id, 
+        name: t.name, 
+        email: t.email,
+        phone: t.phone,
+        tutorSkills: t.tutorSkills,
+        tutorBio: t.tutorBio,
+        createdAt: t.createdAt
+      }))});
+    } catch (error) {
+      console.error("Error fetching pending tutors:", error);
+      res.status(500).json({ error: "Failed to fetch pending tutors" });
+    }
+  });
+
+  // Approve tutor (admin)
+  app.post("/api/admin/tutors/:id/approve", requireAdmin, async (req, res) => {
+    try {
+      const user = await storage.getUser(req.params.id);
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+      if (user.role !== "tutor") {
+        return res.status(400).json({ error: "User is not a tutor" });
+      }
+      
+      const approvedTutor = await storage.approveTutor(req.params.id);
+      res.json({ 
+        success: true, 
+        tutor: { 
+          id: approvedTutor.id, 
+          name: approvedTutor.name, 
+          email: approvedTutor.email,
+          tutorApproved: approvedTutor.tutorApproved
+        }
+      });
+    } catch (error) {
+      console.error("Error approving tutor:", error);
+      res.status(500).json({ error: "Failed to approve tutor" });
+    }
+  });
+
+  // Reject tutor (admin) - converts back to student
+  app.post("/api/admin/tutors/:id/reject", requireAdmin, async (req, res) => {
+    try {
+      const user = await storage.getUser(req.params.id);
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+      if (user.role !== "tutor") {
+        return res.status(400).json({ error: "User is not a tutor" });
+      }
+      
+      const rejectedUser = await storage.rejectTutor(req.params.id);
+      res.json({ 
+        success: true, 
+        user: { 
+          id: rejectedUser.id, 
+          role: rejectedUser.role
+        }
+      });
+    } catch (error) {
+      console.error("Error rejecting tutor:", error);
+      res.status(500).json({ error: "Failed to reject tutor" });
+    }
+  });
+
+  // Assign tutor to project (admin)
+  app.post("/api/admin/projects/:id/assign", requireAdmin, async (req, res) => {
+    try {
+      const { tutorId } = z.object({
+        tutorId: z.string()
+      }).parse(req.body);
+
+      const project = await storage.getProject(req.params.id);
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+
+      // Verify tutor exists and is approved
+      const tutor = await storage.getUser(tutorId);
+      if (!tutor || tutor.role !== "tutor" || !tutor.tutorApproved) {
+        return res.status(400).json({ error: "Invalid or unapproved tutor" });
+      }
+
+      const updatedProject = await storage.updateProject(req.params.id, {
+        assignedTo: tutorId,
+        assignmentStatus: "In-Progress"
+      });
+
+      res.json({ project: updatedProject });
+    } catch (error) {
+      console.error("Error assigning tutor:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: "Failed to assign tutor" });
+    }
+  });
+
+  // ============= TUTOR ROUTES =============
+
+  // Get broadcasted projects available for tutors to claim
+  app.get("/api/tutor/projects/available", requireApprovedTutor, async (req, res) => {
+    try {
+      const projects = await storage.getBroadcastedProjects();
+      const users = await storage.getAllUsers();
+      const userMap = new Map(users.map(u => [u.id, u]));
+
+      const projectsWithDetails = projects.map(project => ({
+        id: project.id,
+        assignmentId: project.assignmentId,
+        title: project.title,
+        subject: project.subject,
+        documentType: project.documentType,
+        numberOfPages: project.numberOfPages,
+        englishLevel: project.englishLevel,
+        referencingStyle: project.referencingStyle,
+        deadline: project.deadline,
+        description: project.description,
+        tutorPayment: project.tutorPayment,
+        createdAt: project.createdAt,
+        studentName: userMap.get(project.userId)?.name || "Anonymous"
+      }));
+
+      res.json({ projects: projectsWithDetails });
+    } catch (error) {
+      console.error("Error fetching available projects:", error);
+      res.status(500).json({ error: "Failed to fetch available projects" });
+    }
+  });
+
+  // Claim/Accept a broadcasted project (tutor)
+  app.post("/api/tutor/projects/:id/claim", requireApprovedTutor, async (req, res) => {
+    try {
+      const project = await storage.claimProject(req.params.id, req.session.userId!);
+      
+      if (!project) {
+        return res.status(400).json({ error: "Project is no longer available or has already been claimed" });
+      }
+
+      res.json({ success: true, project });
+    } catch (error) {
+      console.error("Error claiming project:", error);
+      res.status(500).json({ error: "Failed to claim project" });
+    }
+  });
+
+  // Get projects assigned to current tutor
+  app.get("/api/tutor/projects/assigned", requireApprovedTutor, async (req, res) => {
+    try {
+      const projects = await storage.getProjectsAssignedToTutor(req.session.userId!);
+      const users = await storage.getAllUsers();
+      const userMap = new Map(users.map(u => [u.id, u]));
+
+      const projectsWithDetails = await Promise.all(projects.map(async (project) => {
+        const files = await storage.getProjectFiles(project.id);
+        return {
+          ...project,
+          studentName: userMap.get(project.userId)?.name || "Anonymous",
+          studentEmail: userMap.get(project.userId)?.email,
+          files
+        };
+      }));
+
+      res.json({ projects: projectsWithDetails });
+    } catch (error) {
+      console.error("Error fetching assigned projects:", error);
+      res.status(500).json({ error: "Failed to fetch assigned projects" });
+    }
+  });
+
+  // Update project status (tutor - mark as completed)
+  app.patch("/api/tutor/projects/:id/complete", requireApprovedTutor, async (req, res) => {
+    try {
+      const project = await storage.getProject(req.params.id);
+      
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+
+      // Verify tutor is assigned to this project
+      if (project.assignedTo !== req.session.userId) {
+        return res.status(403).json({ error: "You are not assigned to this project" });
+      }
+
+      const updatedProject = await storage.updateProject(req.params.id, {
+        assignmentStatus: "Completed"
+      });
+
+      res.json({ success: true, project: updatedProject });
+    } catch (error) {
+      console.error("Error completing project:", error);
+      res.status(500).json({ error: "Failed to complete project" });
     }
   });
 
