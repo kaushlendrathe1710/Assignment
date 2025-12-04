@@ -1,8 +1,9 @@
 import { 
-  users, otpCodes, resumes, subscriptionPlans, userSubscriptions, downloadHistory, projects, projectFiles,
+  users, otpCodes, resumes, subscriptionPlans, userSubscriptions, downloadHistory, projects, projectFiles, projectApplications,
   type User, type InsertUser, type OtpCode, type InsertOtpCode, type Resume, type InsertResume,
   type SubscriptionPlan, type InsertSubscriptionPlan, type UserSubscription, type InsertUserSubscription,
-  type DownloadHistory, type InsertDownloadHistory, type Project, type InsertProject, type ProjectFile, type InsertProjectFile
+  type DownloadHistory, type InsertDownloadHistory, type Project, type InsertProject, type ProjectFile, type InsertProjectFile,
+  type ProjectApplication, type InsertProjectApplication
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, gt, sql, desc } from "drizzle-orm";
@@ -33,6 +34,15 @@ export interface IStorage {
   getBroadcastedProjects(): Promise<Project[]>;
   getProjectsAssignedToTutor(tutorId: string): Promise<Project[]>;
   claimProject(projectId: string, tutorId: string): Promise<Project | null>;
+
+  // Project Application methods
+  applyToProject(projectId: string, tutorId: string): Promise<ProjectApplication>;
+  getProjectApplications(projectId: string): Promise<(ProjectApplication & { tutorName: string | null; tutorEmail: string; tutorApproved: boolean | null })[]>;
+  getTutorApplications(tutorId: string): Promise<ProjectApplication[]>;
+  hasAppliedToProject(projectId: string, tutorId: string): Promise<boolean>;
+  assignTutorFromApplication(projectId: string, tutorId: string): Promise<Project>;
+  withdrawApplication(projectId: string, tutorId: string): Promise<void>;
+  getApplicationCount(projectId: string): Promise<number>;
 
   // OTP methods
   createOtpCode(otpCode: InsertOtpCode): Promise<OtpCode>;
@@ -309,6 +319,110 @@ export class DatabaseStorage implements IStorage {
       ))
       .returning();
     return updated || null;
+  }
+
+  // Project Application methods
+  async applyToProject(projectId: string, tutorId: string): Promise<ProjectApplication> {
+    const [application] = await db
+      .insert(projectApplications)
+      .values({ projectId, tutorId, status: "pending" })
+      .returning();
+    return application;
+  }
+
+  async getProjectApplications(projectId: string): Promise<(ProjectApplication & { tutorName: string | null; tutorEmail: string; tutorApproved: boolean | null })[]> {
+    const applications = await db
+      .select({
+        id: projectApplications.id,
+        projectId: projectApplications.projectId,
+        tutorId: projectApplications.tutorId,
+        status: projectApplications.status,
+        appliedAt: projectApplications.appliedAt,
+        updatedAt: projectApplications.updatedAt,
+        tutorName: users.name,
+        tutorEmail: users.email,
+        tutorApproved: users.tutorApproved
+      })
+      .from(projectApplications)
+      .innerJoin(users, eq(projectApplications.tutorId, users.id))
+      .where(eq(projectApplications.projectId, projectId))
+      .orderBy(desc(projectApplications.appliedAt));
+    return applications;
+  }
+
+  async getTutorApplications(tutorId: string): Promise<ProjectApplication[]> {
+    return await db
+      .select()
+      .from(projectApplications)
+      .where(eq(projectApplications.tutorId, tutorId))
+      .orderBy(desc(projectApplications.appliedAt));
+  }
+
+  async hasAppliedToProject(projectId: string, tutorId: string): Promise<boolean> {
+    const [existing] = await db
+      .select()
+      .from(projectApplications)
+      .where(and(
+        eq(projectApplications.projectId, projectId),
+        eq(projectApplications.tutorId, tutorId),
+        eq(projectApplications.status, "pending")
+      ))
+      .limit(1);
+    return !!existing;
+  }
+
+  async assignTutorFromApplication(projectId: string, tutorId: string): Promise<Project> {
+    // Update the project to assign the tutor
+    const [updatedProject] = await db
+      .update(projects)
+      .set({ 
+        assignedTo: tutorId, 
+        assignmentStatus: "In-Progress",
+        updatedAt: new Date()
+      })
+      .where(eq(projects.id, projectId))
+      .returning();
+
+    // Update the assigned tutor's application status to "assigned"
+    await db
+      .update(projectApplications)
+      .set({ status: "assigned", updatedAt: new Date() })
+      .where(and(
+        eq(projectApplications.projectId, projectId),
+        eq(projectApplications.tutorId, tutorId)
+      ));
+
+    // Reject all other pending applications for this project
+    await db
+      .update(projectApplications)
+      .set({ status: "rejected", updatedAt: new Date() })
+      .where(and(
+        eq(projectApplications.projectId, projectId),
+        eq(projectApplications.status, "pending")
+      ));
+
+    return updatedProject;
+  }
+
+  async withdrawApplication(projectId: string, tutorId: string): Promise<void> {
+    await db
+      .update(projectApplications)
+      .set({ status: "withdrawn", updatedAt: new Date() })
+      .where(and(
+        eq(projectApplications.projectId, projectId),
+        eq(projectApplications.tutorId, tutorId)
+      ));
+  }
+
+  async getApplicationCount(projectId: string): Promise<number> {
+    const result = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(projectApplications)
+      .where(and(
+        eq(projectApplications.projectId, projectId),
+        eq(projectApplications.status, "pending")
+      ));
+    return Number(result[0]?.count || 0);
   }
 
   // OTP methods

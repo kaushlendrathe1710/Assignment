@@ -49,8 +49,9 @@ export default function TutorDashboard() {
   const [loading, setLoading] = useState(true);
   const [availableProjects, setAvailableProjects] = useState<Project[]>([]);
   const [assignedProjects, setAssignedProjects] = useState<Project[]>([]);
-  const [claiming, setClaiming] = useState<string | null>(null);
+  const [applying, setApplying] = useState<string | null>(null);
   const [completing, setCompleting] = useState<string | null>(null);
+  const [appliedProjects, setAppliedProjects] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     checkAuth();
@@ -80,9 +81,10 @@ export default function TutorDashboard() {
 
   const fetchProjects = async () => {
     try {
-      const [availableRes, assignedRes] = await Promise.all([
+      const [availableRes, assignedRes, applicationsRes] = await Promise.all([
         fetch("/api/tutor/projects/available"),
-        fetch("/api/tutor/projects/assigned")
+        fetch("/api/tutor/projects/assigned"),
+        fetch("/api/tutor/applications")
       ]);
       
       if (availableRes.ok) {
@@ -94,29 +96,64 @@ export default function TutorDashboard() {
         const data = await assignedRes.json();
         setAssignedProjects(data.projects || []);
       }
+      
+      if (applicationsRes.ok) {
+        const data = await applicationsRes.json();
+        const appliedSet = new Set<string>(
+          (data.applications || [])
+            .filter((app: any) => app.status === "pending")
+            .map((app: any) => app.projectId)
+        );
+        setAppliedProjects(appliedSet);
+      }
     } catch (error) {
       console.error("Error fetching projects:", error);
     }
   };
 
-  const handleClaim = async (projectId: string) => {
-    setClaiming(projectId);
+  const handleApply = async (projectId: string) => {
+    setApplying(projectId);
     try {
-      const response = await fetch(`/api/tutor/projects/${projectId}/claim`, {
+      const response = await fetch(`/api/tutor/projects/${projectId}/apply`, {
         method: "POST",
       });
       
       if (response.ok) {
-        toast.success("Project claimed successfully! It's now in your assigned projects.");
-        fetchProjects();
+        toast.success("Application submitted! The admin will review and assign if selected.");
+        setAppliedProjects(prev => new Set(Array.from(prev).concat(projectId)));
       } else {
         const data = await response.json();
-        toast.error(data.error || "Failed to claim project");
+        toast.error(data.error || "Failed to apply to project");
       }
     } catch {
       toast.error("Network error. Please try again.");
     } finally {
-      setClaiming(null);
+      setApplying(null);
+    }
+  };
+
+  const handleWithdraw = async (projectId: string) => {
+    setApplying(projectId);
+    try {
+      const response = await fetch(`/api/tutor/projects/${projectId}/withdraw`, {
+        method: "POST",
+      });
+      
+      if (response.ok) {
+        toast.success("Application withdrawn");
+        setAppliedProjects(prev => {
+          const newSet = new Set(prev);
+          newSet.delete(projectId);
+          return newSet;
+        });
+      } else {
+        const data = await response.json();
+        toast.error(data.error || "Failed to withdraw application");
+      }
+    } catch {
+      toast.error("Network error. Please try again.");
+    } finally {
+      setApplying(null);
     }
   };
 
@@ -344,20 +381,39 @@ export default function TutorDashboard() {
                             <Badge variant="secondary">{project.documentType}</Badge>
                           </div>
                         </div>
-                        <Button 
-                          onClick={() => handleClaim(project.id)}
-                          disabled={claiming === project.id}
-                          className="bg-primary hover:bg-primary/90"
-                          data-testid={`button-claim-${project.id}`}
-                        >
-                          {claiming === project.id ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <>
-                              Accept <ArrowRight className="w-4 h-4 ml-2" />
-                            </>
-                          )}
-                        </Button>
+                        {appliedProjects.has(project.id) ? (
+                          <Button 
+                            onClick={() => handleWithdraw(project.id)}
+                            disabled={applying === project.id}
+                            variant="outline"
+                            className="border-amber-500 text-amber-400 hover:bg-amber-500 hover:text-white"
+                            data-testid={`button-withdraw-${project.id}`}
+                          >
+                            {applying === project.id ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <>
+                                <Clock className="w-4 h-4 mr-2" />
+                                Applied - Withdraw
+                              </>
+                            )}
+                          </Button>
+                        ) : (
+                          <Button 
+                            onClick={() => handleApply(project.id)}
+                            disabled={applying === project.id}
+                            className="bg-primary hover:bg-primary/90"
+                            data-testid={`button-apply-${project.id}`}
+                          >
+                            {applying === project.id ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <>
+                                Apply <ArrowRight className="w-4 h-4 ml-2" />
+                              </>
+                            )}
+                          </Button>
+                        )}
                       </div>
                     </CardContent>
                   </Card>

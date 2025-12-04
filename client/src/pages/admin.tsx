@@ -285,6 +285,18 @@ interface Tutor {
   createdAt?: string;
 }
 
+interface ProjectApplication {
+  id: string;
+  projectId: string;
+  tutorId: string;
+  status: string;
+  appliedAt: string;
+  updatedAt: string;
+  tutorName: string | null;
+  tutorEmail: string;
+  tutorApproved: boolean | null;
+}
+
 export default function AdminDashboard() {
   const [_, setLocation] = useLocation();
   const [user, setUser] = useState<UserData | null>(null);
@@ -323,6 +335,11 @@ export default function AdminDashboard() {
   const [tutorTab, setTutorTab] = useState<"pending" | "approved" | "rejected" | "blocked" | "deleted">("pending");
   const [tutorActionReason, setTutorActionReason] = useState("");
   const [showReasonDialog, setShowReasonDialog] = useState<{tutorId: string; action: string} | null>(null);
+
+  const [showApplicationsDialog, setShowApplicationsDialog] = useState<string | null>(null);
+  const [projectApplications, setProjectApplications] = useState<ProjectApplication[]>([]);
+  const [loadingApplications, setLoadingApplications] = useState(false);
+  const [assigningTutor, setAssigningTutor] = useState<string | null>(null);
 
   const projectTabs = [
     "All", "New Assignment", "Approved", "Urgent", "Broadcasted", 
@@ -463,6 +480,52 @@ export default function AdminDashboard() {
       }
     } catch {
       toast.error("Failed to broadcast project");
+    }
+  };
+
+  const fetchProjectApplications = async (projectId: string) => {
+    setLoadingApplications(true);
+    try {
+      const response = await fetch(`/api/admin/projects/${projectId}/applications`);
+      if (response.ok) {
+        const data = await response.json();
+        setProjectApplications(data.applications);
+      } else {
+        toast.error("Failed to fetch applications");
+      }
+    } catch {
+      toast.error("Failed to fetch applications");
+    } finally {
+      setLoadingApplications(false);
+    }
+  };
+
+  const handleOpenApplicationsDialog = async (projectId: string) => {
+    setShowApplicationsDialog(projectId);
+    await fetchProjectApplications(projectId);
+  };
+
+  const handleAssignTutorFromApplication = async (projectId: string, tutorId: string) => {
+    setAssigningTutor(tutorId);
+    try {
+      const response = await fetch(`/api/admin/projects/${projectId}/assign-from-application`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tutorId }),
+      });
+      if (response.ok) {
+        toast.success("Tutor assigned successfully");
+        setShowApplicationsDialog(null);
+        setProjectApplications([]);
+        fetchProjects();
+      } else {
+        const data = await response.json();
+        toast.error(data.error || "Failed to assign tutor");
+      }
+    } catch {
+      toast.error("Failed to assign tutor");
+    } finally {
+      setAssigningTutor(null);
     }
   };
 
@@ -1478,6 +1541,48 @@ export default function AdminDashboard() {
                                     </DropdownMenuContent>
                                   </DropdownMenu>
                                 </div>
+                              ) : projectTab === "Broadcasted" ? (
+                                <div className="flex items-center gap-2">
+                                  <Button 
+                                    size="sm" 
+                                    className="bg-blue-600 hover:bg-blue-700 text-white h-7 px-3"
+                                    onClick={() => handleOpenApplicationsDialog(project.id)}
+                                    data-testid={`button-applications-${project.id}`}
+                                  >
+                                    <Users className="w-3 h-3 mr-1" />
+                                    Applications
+                                  </Button>
+                                  <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                      <Button 
+                                        size="icon" 
+                                        variant="ghost" 
+                                        className="text-slate-400 hover:text-white h-8 w-8"
+                                        data-testid={`button-actions-${project.id}`}
+                                      >
+                                        <MoreVertical className="w-4 h-4" />
+                                      </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent className="bg-slate-800 border-slate-700">
+                                      <DropdownMenuItem 
+                                        className="text-slate-300 hover:text-white hover:bg-slate-700 cursor-pointer"
+                                        onClick={() => { setSelectedProject(project); setEditingProject(true); }}
+                                        data-testid={`menu-manage-${project.id}`}
+                                      >
+                                        <Edit className="w-4 h-4 mr-2" />
+                                        Manage
+                                      </DropdownMenuItem>
+                                      <DropdownMenuItem 
+                                        className="text-red-400 hover:text-red-300 hover:bg-slate-700 cursor-pointer"
+                                        onClick={() => handleCancelProject(project.id)}
+                                        data-testid={`menu-cancel-${project.id}`}
+                                      >
+                                        <Trash2 className="w-4 h-4 mr-2" />
+                                        Cancel Project
+                                      </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                  </DropdownMenu>
+                                </div>
                               ) : (
                                 <DropdownMenu>
                                   <DropdownMenuTrigger asChild>
@@ -1788,6 +1893,108 @@ export default function AdminDashboard() {
                 </Dialog>
               )}
             </div>
+          )}
+
+          {/* Project Applications Dialog */}
+          {showApplicationsDialog && (
+            <Dialog open={true} onOpenChange={() => { setShowApplicationsDialog(null); setProjectApplications([]); }}>
+              <DialogContent className="bg-slate-800 border-slate-700 max-w-2xl">
+                <DialogHeader>
+                  <DialogTitle className="text-white flex items-center gap-2">
+                    <Users className="w-5 h-5 text-blue-400" />
+                    Tutor Applications
+                  </DialogTitle>
+                </DialogHeader>
+                <div className="space-y-4">
+                  {loadingApplications ? (
+                    <div className="flex items-center justify-center py-8">
+                      <Loader2 className="w-6 h-6 animate-spin text-blue-400" />
+                      <span className="ml-2 text-slate-400">Loading applications...</span>
+                    </div>
+                  ) : projectApplications.length === 0 ? (
+                    <div className="text-center py-8 text-slate-400">
+                      No tutor applications yet for this project.
+                    </div>
+                  ) : (
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="border-slate-700">
+                          <TableHead className="text-slate-300">Tutor</TableHead>
+                          <TableHead className="text-slate-300">Status</TableHead>
+                          <TableHead className="text-slate-300">Applied</TableHead>
+                          <TableHead className="text-slate-300 text-center">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {projectApplications.map((application) => (
+                          <TableRow key={application.id} className="border-slate-700 hover:bg-slate-700/50" data-testid={`row-application-${application.id}`}>
+                            <TableCell>
+                              <div className="flex items-center gap-3">
+                                <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center text-white font-medium">
+                                  {application.tutorName?.charAt(0).toUpperCase() || application.tutorEmail.charAt(0).toUpperCase()}
+                                </div>
+                                <div>
+                                  <p className="font-medium text-white">{application.tutorName || "No name"}</p>
+                                  <p className="text-sm text-slate-400">{application.tutorEmail}</p>
+                                </div>
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <Badge className={
+                                application.tutorApproved 
+                                  ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30" 
+                                  : "bg-amber-500/20 text-amber-400 border-amber-500/30"
+                              }>
+                                {application.tutorApproved ? "Verified" : "Pending Verification"}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-slate-400">
+                              {new Date(application.appliedAt).toLocaleDateString('en-GB', {
+                                day: 'numeric',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit'
+                              })}
+                            </TableCell>
+                            <TableCell className="text-center">
+                              <Button
+                                size="sm"
+                                className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                                onClick={() => handleAssignTutorFromApplication(showApplicationsDialog, application.tutorId)}
+                                disabled={assigningTutor === application.tutorId}
+                                data-testid={`button-assign-${application.id}`}
+                              >
+                                {assigningTutor === application.tutorId ? (
+                                  <>
+                                    <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                                    Assigning...
+                                  </>
+                                ) : (
+                                  <>
+                                    <Check className="w-3 h-3 mr-1" />
+                                    Assign
+                                  </>
+                                )}
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  )}
+                  <div className="flex justify-end pt-4 border-t border-slate-700">
+                    <Button 
+                      variant="outline" 
+                      className="border-slate-600 text-slate-300"
+                      onClick={() => { setShowApplicationsDialog(null); setProjectApplications([]); }}
+                    >
+                      Close
+                    </Button>
+                  </div>
+                </div>
+              </DialogContent>
+            </Dialog>
           )}
 
           {activeTab === "admins" && isSuperAdmin && (

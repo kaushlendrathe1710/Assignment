@@ -1764,6 +1764,124 @@ export async function registerRoutes(
     }
   });
 
+  // ============= PROJECT APPLICATION ROUTES =============
+
+  // Tutor applies to a broadcasted project
+  app.post("/api/tutor/projects/:id/apply", requireApprovedTutor, async (req, res) => {
+    try {
+      const project = await storage.getProject(req.params.id);
+      
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+
+      // Check if project is broadcasted and not yet assigned
+      if (project.assignmentStatus !== "Broadcasted" || project.assignedTo) {
+        return res.status(400).json({ error: "This project is no longer accepting applications" });
+      }
+
+      // Check if already applied
+      const alreadyApplied = await storage.hasAppliedToProject(req.params.id, req.session.userId!);
+      if (alreadyApplied) {
+        return res.status(400).json({ error: "You have already applied to this project" });
+      }
+
+      const application = await storage.applyToProject(req.params.id, req.session.userId!);
+      res.json({ success: true, application });
+    } catch (error) {
+      console.error("Error applying to project:", error);
+      res.status(500).json({ error: "Failed to apply to project" });
+    }
+  });
+
+  // Tutor withdraws application
+  app.post("/api/tutor/projects/:id/withdraw", requireApprovedTutor, async (req, res) => {
+    try {
+      await storage.withdrawApplication(req.params.id, req.session.userId!);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error withdrawing application:", error);
+      res.status(500).json({ error: "Failed to withdraw application" });
+    }
+  });
+
+  // Get tutor's own applications
+  app.get("/api/tutor/applications", requireApprovedTutor, async (req, res) => {
+    try {
+      const applications = await storage.getTutorApplications(req.session.userId!);
+      res.json({ applications });
+    } catch (error) {
+      console.error("Error fetching applications:", error);
+      res.status(500).json({ error: "Failed to fetch applications" });
+    }
+  });
+
+  // Check if tutor has applied to a specific project
+  app.get("/api/tutor/projects/:id/application-status", requireApprovedTutor, async (req, res) => {
+    try {
+      const hasApplied = await storage.hasAppliedToProject(req.params.id, req.session.userId!);
+      res.json({ hasApplied });
+    } catch (error) {
+      console.error("Error checking application status:", error);
+      res.status(500).json({ error: "Failed to check application status" });
+    }
+  });
+
+  // Admin: Get all applications for a project
+  app.get("/api/admin/projects/:id/applications", requireAdmin, async (req, res) => {
+    try {
+      const applications = await storage.getProjectApplications(req.params.id);
+      res.json({ applications });
+    } catch (error) {
+      console.error("Error fetching project applications:", error);
+      res.status(500).json({ error: "Failed to fetch project applications" });
+    }
+  });
+
+  // Admin: Get application count for a project
+  app.get("/api/admin/projects/:id/application-count", requireAdmin, async (req, res) => {
+    try {
+      const count = await storage.getApplicationCount(req.params.id);
+      res.json({ count });
+    } catch (error) {
+      console.error("Error fetching application count:", error);
+      res.status(500).json({ error: "Failed to fetch application count" });
+    }
+  });
+
+  // Admin: Assign tutor from applications
+  app.post("/api/admin/projects/:id/assign-from-application", requireAdmin, async (req, res) => {
+    try {
+      const { tutorId } = z.object({
+        tutorId: z.string()
+      }).parse(req.body);
+
+      const project = await storage.getProject(req.params.id);
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+
+      if (project.assignedTo) {
+        return res.status(400).json({ error: "Project is already assigned" });
+      }
+
+      // Verify tutor has applied to this project
+      const hasApplied = await storage.hasAppliedToProject(req.params.id, tutorId);
+      if (!hasApplied) {
+        return res.status(400).json({ error: "Tutor has not applied to this project" });
+      }
+
+      const updatedProject = await storage.assignTutorFromApplication(req.params.id, tutorId);
+      res.json({ success: true, project: updatedProject });
+    } catch (error) {
+      console.error("Error assigning tutor from application:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: "Failed to assign tutor" });
+    }
+  });
+
   // Cleanup expired OTPs periodically (run every hour)
   setInterval(async () => {
     try {

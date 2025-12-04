@@ -190,3 +190,22 @@ export const insertProjectFileSchema = createInsertSchema(projectFiles).omit({
 
 export type InsertProjectFile = z.infer<typeof insertProjectFileSchema>;
 export type ProjectFile = typeof projectFiles.$inferSelect;
+
+// Project Applications table - stores tutor applications for broadcasted projects
+export const projectApplications = pgTable("project_applications", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  projectId: varchar("project_id").references(() => projects.id).notNull(),
+  tutorId: varchar("tutor_id").references(() => users.id).notNull(),
+  status: text("status").default("pending").notNull(), // pending, assigned, rejected, withdrawn
+  appliedAt: timestamp("applied_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertProjectApplicationSchema = createInsertSchema(projectApplications).omit({
+  id: true,
+  appliedAt: true,
+  updatedAt: true,
+});
+
+export type InsertProjectApplication = z.infer<typeof insertProjectApplicationSchema>;
+export type ProjectApplication = typeof projectApplications.$inferSelect;
