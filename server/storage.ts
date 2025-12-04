@@ -59,6 +59,7 @@ export interface IStorage {
   getUserDownloads(userId: string): Promise<DownloadHistory[]>;
   decrementDownloadsRemaining(subscriptionId: string): Promise<void>;
   getDownloadHistoryCount(): Promise<number>;
+  getUserActiveSubscription(userId: string): Promise<{ subscription: UserSubscription; plan: SubscriptionPlan } | undefined>;
 
   // Project methods
   createProject(project: InsertProject): Promise<Project>;
@@ -351,6 +352,10 @@ export class DatabaseStorage implements IStorage {
   async getDownloadHistoryCount(): Promise<number> {
     const result = await db.select({ count: sql<number>`count(*)` }).from(downloadHistory);
     return Number(result[0]?.count || 0);
+  }
+
+  async getUserActiveSubscription(userId: string): Promise<{ subscription: UserSubscription; plan: SubscriptionPlan } | undefined> {
+    return this.getUserSubscriptionWithPlan(userId);
   }
 
   // Project methods

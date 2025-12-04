@@ -890,6 +890,323 @@ export async function registerRoutes(
     }
   });
 
+  // ============= PROJECT ROUTES =============
+
+  // Create a new project (authenticated users)
+  app.post("/api/projects", async (req, res) => {
+    if (!req.session.userId) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    try {
+      const projectData = z.object({
+        title: z.string().min(1, "Title is required"),
+        subject: z.string().min(1, "Subject is required"),
+        documentType: z.string(),
+        numberOfPages: z.number().min(0).default(0),
+        englishLevel: z.string().default("Basic"),
+        referencingStyle: z.string().default("APA"),
+        deadline: z.string(),
+        description: z.string().optional(),
+      }).parse(req.body);
+
+      const user = await storage.getUser(req.session.userId);
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+
+      // Generate assignment ID: prefix_username_date_number
+      const userName = user.name?.split(' ')[0] || user.email.split('@')[0];
+      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const projectNumber = await storage.getNextAssignmentNumber(req.session.userId);
+      const assignmentId = `Gen_${userName}_${dateStr}_${String(projectNumber).padStart(6, '0')}`;
+
+      const project = await storage.createProject({
+        assignmentId,
+        userId: req.session.userId,
+        title: projectData.title,
+        subject: projectData.subject,
+        documentType: projectData.documentType,
+        numberOfPages: projectData.numberOfPages,
+        englishLevel: projectData.englishLevel,
+        referencingStyle: projectData.referencingStyle,
+        deadline: new Date(projectData.deadline),
+        description: projectData.description || null,
+      });
+
+      res.json({ project });
+    } catch (error) {
+      console.error("Error creating project:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: "Failed to create project" });
+    }
+  });
+
+  // Get all projects for current user
+  app.get("/api/projects", async (req, res) => {
+    if (!req.session.userId) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    try {
+      const projects = await storage.getProjectsByUserId(req.session.userId);
+      res.json({ projects });
+    } catch (error) {
+      console.error("Error fetching projects:", error);
+      res.status(500).json({ error: "Failed to fetch projects" });
+    }
+  });
+
+  // Get single project
+  app.get("/api/projects/:id", async (req, res) => {
+    if (!req.session.userId) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    try {
+      const project = await storage.getProject(req.params.id);
+      
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+
+      // Allow access if user owns the project or is admin
+      const user = await storage.getUser(req.session.userId);
+      if (project.userId !== req.session.userId && user?.role !== "admin" && user?.role !== "superadmin") {
+        return res.status(403).json({ error: "Access denied" });
+      }
+
+      // Get project files
+      const files = await storage.getProjectFiles(project.id);
+
+      res.json({ project, files });
+    } catch (error) {
+      console.error("Error fetching project:", error);
+      res.status(500).json({ error: "Failed to fetch project" });
+    }
+  });
+
+  // Update project (user can update their own, admins can update any)
+  app.patch("/api/projects/:id", async (req, res) => {
+    if (!req.session.userId) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    try {
+      const project = await storage.getProject(req.params.id);
+      
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+
+      const user = await storage.getUser(req.session.userId);
+      const isAdmin = user?.role === "admin" || user?.role === "superadmin";
+
+      // Check access
+      if (project.userId !== req.session.userId && !isAdmin) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+
+      // Users can only update basic fields, admins can update all fields
+      const userUpdateSchema = z.object({
+        title: z.string().optional(),
+        subject: z.string().optional(),
+        documentType: z.string().optional(),
+        numberOfPages: z.number().optional(),
+        englishLevel: z.string().optional(),
+        referencingStyle: z.string().optional(),
+        deadline: z.string().optional(),
+        description: z.string().nullable().optional(),
+      });
+
+      const adminUpdateSchema = userUpdateSchema.extend({
+        status: z.string().optional(),
+        assignmentStatus: z.string().optional(),
+        tutorPayment: z.number().optional(),
+        sPayment: z.number().optional(),
+        feedbackReview: z.string().nullable().optional(),
+        additionalNotes: z.string().nullable().optional(),
+        assignedTo: z.string().nullable().optional(),
+        assignedCoAdmin: z.string().nullable().optional(),
+      });
+
+      const updateData = isAdmin 
+        ? adminUpdateSchema.parse(req.body)
+        : userUpdateSchema.parse(req.body);
+
+      // Convert deadline string to Date if provided
+      const updatePayload: any = { ...updateData };
+      if (updateData.deadline) {
+        updatePayload.deadline = new Date(updateData.deadline);
+      }
+
+      const updated = await storage.updateProject(req.params.id, updatePayload);
+
+      res.json({ project: updated });
+    } catch (error) {
+      console.error("Error updating project:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: "Failed to update project" });
+    }
+  });
+
+  // Delete project (user can delete their own, admins can delete any)
+  app.delete("/api/projects/:id", async (req, res) => {
+    if (!req.session.userId) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    try {
+      const project = await storage.getProject(req.params.id);
+      
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+
+      const user = await storage.getUser(req.session.userId);
+      const isAdmin = user?.role === "admin" || user?.role === "superadmin";
+
+      if (project.userId !== req.session.userId && !isAdmin) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+
+      await storage.deleteProject(req.params.id);
+
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error deleting project:", error);
+      res.status(500).json({ error: "Failed to delete project" });
+    }
+  });
+
+  // Add file to project
+  app.post("/api/projects/:id/files", async (req, res) => {
+    if (!req.session.userId) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    try {
+      const project = await storage.getProject(req.params.id);
+      
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+
+      const user = await storage.getUser(req.session.userId);
+      const isAdmin = user?.role === "admin" || user?.role === "superadmin";
+
+      if (project.userId !== req.session.userId && !isAdmin) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+
+      const fileData = z.object({
+        fileName: z.string().min(1),
+        fileUrl: z.string().min(1),
+        fileType: z.string().default("guideline"),
+      }).parse(req.body);
+
+      const file = await storage.addProjectFile({
+        projectId: project.id,
+        fileName: fileData.fileName,
+        fileUrl: fileData.fileUrl,
+        fileType: fileData.fileType,
+        uploadedBy: req.session.userId,
+      });
+
+      res.json({ file });
+    } catch (error) {
+      console.error("Error adding file:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: "Failed to add file" });
+    }
+  });
+
+  // Delete file from project
+  app.delete("/api/projects/:projectId/files/:fileId", async (req, res) => {
+    if (!req.session.userId) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    try {
+      const project = await storage.getProject(req.params.projectId);
+      
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+
+      const user = await storage.getUser(req.session.userId);
+      const isAdmin = user?.role === "admin" || user?.role === "superadmin";
+
+      if (project.userId !== req.session.userId && !isAdmin) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+
+      await storage.deleteProjectFile(req.params.fileId);
+
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error deleting file:", error);
+      res.status(500).json({ error: "Failed to delete file" });
+    }
+  });
+
+  // ============= ADMIN PROJECT ROUTES =============
+
+  // Get all projects (admin)
+  app.get("/api/admin/projects", requireAdmin, async (req, res) => {
+    try {
+      const projects = await storage.getAllProjects();
+      const users = await storage.getAllUsers();
+      const userMap = new Map(users.map(u => [u.id, u]));
+
+      const projectsWithUsers = await Promise.all(projects.map(async (project) => {
+        const files = await storage.getProjectFiles(project.id);
+        return {
+          ...project,
+          userEmail: userMap.get(project.userId)?.email,
+          userName: userMap.get(project.userId)?.name,
+          assignedToName: project.assignedTo ? userMap.get(project.assignedTo)?.name : null,
+          assignedCoAdminName: project.assignedCoAdmin ? userMap.get(project.assignedCoAdmin)?.name : null,
+          files,
+        };
+      }));
+
+      res.json({ projects: projectsWithUsers });
+    } catch (error) {
+      console.error("Error fetching projects:", error);
+      res.status(500).json({ error: "Failed to fetch projects" });
+    }
+  });
+
+  // Get project stats (admin)
+  app.get("/api/admin/projects/stats", requireAdmin, async (req, res) => {
+    try {
+      const projectCount = await storage.getProjectCount();
+      res.json({ totalProjects: projectCount });
+    } catch (error) {
+      console.error("Error fetching project stats:", error);
+      res.status(500).json({ error: "Failed to fetch project stats" });
+    }
+  });
+
+  // Get tutors list for assignment (admin) - returns users with admin/superadmin role
+  app.get("/api/admin/tutors", requireAdmin, async (req, res) => {
+    try {
+      const users = await storage.getAllUsers();
+      const tutors = users.filter(u => u.role === "admin" || u.role === "superadmin");
+      res.json({ tutors: tutors.map(t => ({ id: t.id, name: t.name, email: t.email })) });
+    } catch (error) {
+      console.error("Error fetching tutors:", error);
+      res.status(500).json({ error: "Failed to fetch tutors" });
+    }
+  });
+
   // Cleanup expired OTPs periodically (run every hour)
   setInterval(async () => {
     try {
