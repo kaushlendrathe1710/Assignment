@@ -1,12 +1,13 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { 
   BookOpen, Clock, FileText, CheckCircle, Loader2, 
   LogOut, AlertCircle, Calendar, DollarSign, User,
-  Briefcase, ArrowRight
+  Briefcase, ArrowRight, Upload, XCircle, RefreshCw, Download
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
@@ -43,15 +44,31 @@ interface User {
   tutorBio?: string;
 }
 
+interface SolutionSubmission {
+  id: string;
+  projectId: string;
+  version: number;
+  status: string;
+  rejectionReason?: string;
+  submittedAt: string;
+  files: { id: string; fileName: string; fileUrl: string }[];
+}
+
 export default function TutorDashboard() {
   const [_, setLocation] = useLocation();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [availableProjects, setAvailableProjects] = useState<Project[]>([]);
   const [assignedProjects, setAssignedProjects] = useState<Project[]>([]);
+  const [changeOrderProjects, setChangeOrderProjects] = useState<Project[]>([]);
   const [applying, setApplying] = useState<string | null>(null);
-  const [completing, setCompleting] = useState<string | null>(null);
   const [appliedProjects, setAppliedProjects] = useState<Set<string>>(new Set());
+  const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
+  const [selectedProject, setSelectedProject] = useState<Project | null>(null);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [latestSubmission, setLatestSubmission] = useState<SolutionSubmission | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     checkAuth();
@@ -81,10 +98,11 @@ export default function TutorDashboard() {
 
   const fetchProjects = async () => {
     try {
-      const [availableRes, assignedRes, applicationsRes] = await Promise.all([
+      const [availableRes, assignedRes, applicationsRes, changeOrderRes] = await Promise.all([
         fetch("/api/tutor/projects/available"),
         fetch("/api/tutor/projects/assigned"),
-        fetch("/api/tutor/applications")
+        fetch("/api/tutor/applications"),
+        fetch("/api/tutor/projects/change-order")
       ]);
       
       if (availableRes.ok) {
@@ -105,6 +123,11 @@ export default function TutorDashboard() {
             .map((app: any) => app.projectId)
         );
         setAppliedProjects(appliedSet);
+      }
+      
+      if (changeOrderRes.ok) {
+        const data = await changeOrderRes.json();
+        setChangeOrderProjects(data.projects || []);
       }
     } catch (error) {
       console.error("Error fetching projects:", error);
@@ -157,24 +180,68 @@ export default function TutorDashboard() {
     }
   };
 
-  const handleComplete = async (projectId: string) => {
-    setCompleting(projectId);
+  const handleOpenUploadDialog = async (project: Project) => {
+    setSelectedProject(project);
+    setSelectedFiles([]);
+    setLatestSubmission(null);
+    setUploadDialogOpen(true);
+    
     try {
-      const response = await fetch(`/api/tutor/projects/${projectId}/complete`, {
-        method: "PATCH",
-      });
-      
+      const response = await fetch(`/api/projects/${project.id}/submissions`);
       if (response.ok) {
-        toast.success("Project marked as completed!");
+        const data = await response.json();
+        if (data.submissions && data.submissions.length > 0) {
+          setLatestSubmission(data.submissions[0]);
+        }
+      }
+    } catch (error) {
+      console.error("Error fetching submissions:", error);
+    }
+  };
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files) {
+      const newFiles = Array.from(e.target.files);
+      setSelectedFiles(prev => [...prev, ...newFiles]);
+    }
+  };
+
+  const handleRemoveFile = (index: number) => {
+    setSelectedFiles(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const handleSubmitSolution = async () => {
+    if (!selectedProject || selectedFiles.length === 0) {
+      toast.error("Please select at least one file to upload");
+      return;
+    }
+
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      selectedFiles.forEach(file => {
+        formData.append("files", file);
+      });
+
+      const response = await fetch(`/api/tutor/projects/${selectedProject.id}/submit-solution`, {
+        method: "POST",
+        body: formData,
+      });
+
+      if (response.ok) {
+        toast.success("Solution submitted successfully! Awaiting admin review.");
+        setUploadDialogOpen(false);
+        setSelectedProject(null);
+        setSelectedFiles([]);
         fetchProjects();
       } else {
         const data = await response.json();
-        toast.error(data.error || "Failed to complete project");
+        toast.error(data.error || "Failed to submit solution");
       }
     } catch {
       toast.error("Network error. Please try again.");
     } finally {
-      setCompleting(null);
+      setUploading(false);
     }
   };
 
@@ -203,9 +270,11 @@ export default function TutorDashboard() {
       case "In-Progress":
         return <Badge className="bg-blue-500">In Progress</Badge>;
       case "Completed":
-        return <Badge className="bg-green-500">Completed</Badge>;
+        return <Badge className="bg-yellow-500">Pending Review</Badge>;
       case "Accepted":
         return <Badge className="bg-emerald-600">Accepted</Badge>;
+      case "Change Order":
+        return <Badge className="bg-orange-500">Revision Needed</Badge>;
       default:
         return <Badge variant="secondary">{status}</Badge>;
     }
@@ -328,6 +397,11 @@ export default function TutorDashboard() {
             <TabsTrigger value="assigned" className="data-[state=active]:bg-primary">
               My Projects ({assignedProjects.length})
             </TabsTrigger>
+            {changeOrderProjects.length > 0 && (
+              <TabsTrigger value="change-order" className="data-[state=active]:bg-orange-500">
+                Revisions ({changeOrderProjects.length})
+              </TabsTrigger>
+            )}
           </TabsList>
 
           <TabsContent value="available">
@@ -498,19 +572,12 @@ export default function TutorDashboard() {
                         </div>
                         {project.assignmentStatus === "In-Progress" && (
                           <Button 
-                            onClick={() => handleComplete(project.id)}
-                            disabled={completing === project.id}
+                            onClick={() => handleOpenUploadDialog(project)}
                             className="bg-green-600 hover:bg-green-700"
-                            data-testid={`button-complete-${project.id}`}
+                            data-testid={`button-submit-${project.id}`}
                           >
-                            {completing === project.id ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                              <>
-                                <CheckCircle className="w-4 h-4 mr-2" />
-                                Mark Complete
-                              </>
-                            )}
+                            <Upload className="w-4 h-4 mr-2" />
+                            Submit Solution
                           </Button>
                         )}
                       </div>
@@ -520,8 +587,202 @@ export default function TutorDashboard() {
               </div>
             )}
           </TabsContent>
+
+          <TabsContent value="change-order">
+            {changeOrderProjects.length === 0 ? (
+              <Card className="bg-slate-800 border-slate-700">
+                <CardContent className="py-12 text-center">
+                  <CheckCircle className="w-12 h-12 text-green-500 mx-auto mb-4" />
+                  <p className="text-slate-400">No revisions needed!</p>
+                  <p className="text-sm text-slate-500 mt-2">All your submissions are up to date.</p>
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="grid gap-4">
+                {changeOrderProjects.map((project) => (
+                  <Card key={project.id} className="bg-slate-800 border-slate-700 border-l-4 border-l-orange-500">
+                    <CardContent className="p-6">
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                        <div className="flex-1 space-y-2">
+                          <div className="flex items-center gap-3">
+                            <h3 className="text-lg font-semibold text-white">{project.title}</h3>
+                            <Badge variant="outline" className="border-slate-600 text-slate-300">
+                              {project.assignmentId}
+                            </Badge>
+                            {getStatusBadge(project.assignmentStatus)}
+                          </div>
+                          <div className="p-3 bg-orange-500/10 border border-orange-500/30 rounded-lg">
+                            <div className="flex items-center gap-2 text-orange-400 mb-1">
+                              <AlertCircle className="w-4 h-4" />
+                              <span className="font-medium">Revision Required</span>
+                            </div>
+                            <p className="text-sm text-slate-300">
+                              Please review the admin feedback and resubmit your solution.
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-4 text-sm text-slate-400">
+                            <span className="flex items-center gap-1">
+                              <BookOpen className="w-4 h-4" />
+                              {project.subject}
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <FileText className="w-4 h-4" />
+                              {project.numberOfPages} pages
+                            </span>
+                            <span className={`flex items-center gap-1 ${getDeadlineColor(project.deadline)}`}>
+                              <Calendar className="w-4 h-4" />
+                              {format(new Date(project.deadline), "MMM d, yyyy h:mm a")}
+                            </span>
+                            {project.tutorPayment && (
+                              <span className="flex items-center gap-1 text-green-400">
+                                <DollarSign className="w-4 h-4" />
+                                {project.tutorPayment} AED
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <Button 
+                          onClick={() => handleOpenUploadDialog(project)}
+                          className="bg-orange-500 hover:bg-orange-600"
+                          data-testid={`button-resubmit-${project.id}`}
+                        >
+                          <RefreshCw className="w-4 h-4 mr-2" />
+                          Resubmit Solution
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </TabsContent>
         </Tabs>
       </main>
+
+      <Dialog open={uploadDialogOpen} onOpenChange={setUploadDialogOpen}>
+        <DialogContent className="bg-slate-800 border-slate-700 max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-white">
+              {selectedProject?.assignmentStatus === "Change Order" 
+                ? "Resubmit Solution" 
+                : "Submit Solution"}
+            </DialogTitle>
+            <DialogDescription className="text-slate-400">
+              Upload your solution files for {selectedProject?.title}
+            </DialogDescription>
+          </DialogHeader>
+
+          {latestSubmission && latestSubmission.status === "rejected" && (
+            <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg">
+              <div className="flex items-center gap-2 text-red-400 mb-1">
+                <XCircle className="w-4 h-4" />
+                <span className="font-medium">Previous Submission Rejected</span>
+              </div>
+              {latestSubmission.rejectionReason && (
+                <p className="text-sm text-slate-300 mt-1">
+                  <strong>Reason:</strong> {latestSubmission.rejectionReason}
+                </p>
+              )}
+              <p className="text-xs text-slate-400 mt-2">
+                Version {latestSubmission.version} - {format(new Date(latestSubmission.submittedAt), "MMM d, yyyy h:mm a")}
+              </p>
+            </div>
+          )}
+
+          {latestSubmission && latestSubmission.files && latestSubmission.files.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-sm text-slate-400">Previous submission files:</p>
+              <div className="flex flex-wrap gap-2">
+                {latestSubmission.files.map((file) => (
+                  <a
+                    key={file.id}
+                    href={file.fileUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1 text-xs bg-slate-700 px-2 py-1 rounded text-blue-400 hover:text-blue-300"
+                  >
+                    <Download className="w-3 h-3" />
+                    {file.fileName}
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-4">
+            <div 
+              className="border-2 border-dashed border-slate-600 rounded-lg p-8 text-center cursor-pointer hover:border-primary transition-colors"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                onChange={handleFileSelect}
+                className="hidden"
+                accept=".pdf,.doc,.docx,.txt,.ppt,.pptx,.xls,.xlsx,.png,.jpg,.jpeg"
+              />
+              <Upload className="w-8 h-8 text-slate-400 mx-auto mb-2" />
+              <p className="text-slate-300">Click to select files or drag and drop</p>
+              <p className="text-xs text-slate-500 mt-1">PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX, TXT, PNG, JPG (max 10MB each)</p>
+            </div>
+
+            {selectedFiles.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-sm text-slate-400">Files to upload:</p>
+                <div className="space-y-1">
+                  {selectedFiles.map((file, index) => (
+                    <div key={index} className="flex items-center justify-between bg-slate-700 px-3 py-2 rounded">
+                      <div className="flex items-center gap-2">
+                        <FileText className="w-4 h-4 text-slate-400" />
+                        <span className="text-sm text-slate-300">{file.name}</span>
+                        <span className="text-xs text-slate-500">
+                          ({(file.size / 1024).toFixed(1)} KB)
+                        </span>
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleRemoveFile(index)}
+                        className="text-red-400 hover:text-red-300 hover:bg-red-500/10"
+                      >
+                        <XCircle className="w-4 h-4" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setUploadDialogOpen(false)}
+              className="border-slate-600 text-slate-300"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleSubmitSolution}
+              disabled={uploading || selectedFiles.length === 0}
+              className="bg-primary hover:bg-primary/90"
+            >
+              {uploading ? (
+                <>
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  Uploading...
+                </>
+              ) : (
+                <>
+                  <Upload className="w-4 h-4 mr-2" />
+                  Submit Solution
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
