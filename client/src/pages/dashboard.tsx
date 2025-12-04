@@ -8,7 +8,8 @@ import { Input } from "@/components/ui/input";
 import { 
   Plus, FileText, LogOut, Loader2, 
   FolderOpen, Download, FileDown, Edit, Trash2,
-  LayoutTemplate, User, Clock, Sparkles, CreditCard, Crown, Search
+  LayoutTemplate, User, Clock, Sparkles, CreditCard, Crown, Search,
+  Briefcase, Send, Eye, Calendar
 } from "lucide-react";
 import { toast } from "sonner";
 import { templates, TemplateConfig, allLayouts, LayoutType } from "@/lib/templates";
@@ -178,13 +179,32 @@ interface Plan {
   allowWordExport: boolean;
 }
 
+interface Project {
+  id: string;
+  assignmentId: string;
+  title: string;
+  subject: string;
+  documentType: string;
+  numberOfPages: number;
+  englishLevel: string;
+  referencingStyle: string;
+  deadline: string;
+  description: string | null;
+  status: string;
+  assignmentStatus: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export default function Dashboard() {
   const [_, setLocation] = useLocation();
   const [user, setUser] = useState<UserData | null>(null);
   const [resumes, setResumes] = useState<Resume[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("resumes");
   const [deleteResumeId, setDeleteResumeId] = useState<string | null>(null);
+  const [deleteProjectId, setDeleteProjectId] = useState<string | null>(null);
   const [subscription, setSubscription] = useState<SubscriptionInfo | null>(null);
   const [availablePlans, setAvailablePlans] = useState<Plan[]>([]);
   const [templateSearch, setTemplateSearch] = useState("");
@@ -202,8 +222,16 @@ export default function Dashboard() {
   useEffect(() => {
     checkAuth();
     fetchResumes();
+    fetchProjects();
     fetchSubscription();
     fetchPlans();
+
+    // Check for tab query param
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get('tab');
+    if (tab) {
+      setActiveTab(tab);
+    }
   }, []);
 
   const checkAuth = async () => {
@@ -235,6 +263,18 @@ export default function Dashboard() {
       }
     } catch (error) {
       console.error("Failed to fetch resumes:", error);
+    }
+  };
+
+  const fetchProjects = async () => {
+    try {
+      const response = await fetch("/api/projects");
+      if (response.ok) {
+        const data = await response.json();
+        setProjects(data.projects);
+      }
+    } catch (error) {
+      console.error("Failed to fetch projects:", error);
     }
   };
 
@@ -287,6 +327,21 @@ export default function Dashboard() {
     setDeleteResumeId(null);
   };
 
+  const handleDeleteProject = async (id: string) => {
+    try {
+      const response = await fetch(`/api/projects/${id}`, { method: "DELETE" });
+      if (response.ok) {
+        toast.success("Project deleted");
+        setProjects(projects.filter(p => p.id !== id));
+      } else {
+        toast.error("Failed to delete project");
+      }
+    } catch (error) {
+      toast.error("Failed to delete project");
+    }
+    setDeleteProjectId(null);
+  };
+
   const handleDownload = (resumeId: string, format: "pdf" | "docx") => {
     setLocation(`/build?resume=${resumeId}&download=${format}`);
   };
@@ -319,6 +374,7 @@ export default function Dashboard() {
 
   const sidebarItems = [
     { id: "resumes", icon: FolderOpen, label: "My Resumes" },
+    { id: "projects", icon: Briefcase, label: "My Projects" },
     { id: "downloads", icon: Download, label: "Downloads" },
     { id: "subscription", icon: CreditCard, label: "Subscription" },
     { id: "templates", icon: LayoutTemplate, label: "Templates" },
@@ -373,6 +429,7 @@ export default function Dashboard() {
             <div>
               <h1 className="text-2xl font-bold text-slate-900">
                 {activeTab === "resumes" && "My Resumes"}
+                {activeTab === "projects" && "My Projects"}
                 {activeTab === "downloads" && "Download Resumes"}
                 {activeTab === "subscription" && "My Subscription"}
                 {activeTab === "templates" && "Choose a Template"}
@@ -380,6 +437,7 @@ export default function Dashboard() {
               </h1>
               <p className="text-slate-500 text-sm mt-1">
                 {activeTab === "resumes" && `${resumes.length} resume${resumes.length !== 1 ? 's' : ''} created`}
+                {activeTab === "projects" && `${projects.length} project${projects.length !== 1 ? 's' : ''} posted`}
                 {activeTab === "downloads" && "Download your resumes as PDF or Word"}
                 {activeTab === "subscription" && "Manage your subscription plan"}
                 {activeTab === "templates" && "400+ professional templates to choose from"}
@@ -512,6 +570,133 @@ export default function Dashboard() {
                           >
                             <Trash2 className="w-4 h-4" />
                           </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+
+          {activeTab === "projects" && (
+            <>
+              {/* Post Project Action */}
+              <div className="mb-8">
+                <Card 
+                  className="bg-gradient-to-br from-amber-500 to-orange-600 text-white border-0 hover:shadow-xl transition-shadow cursor-pointer max-w-md" 
+                  onClick={() => setLocation("/post-project")}
+                  data-testid="card-post-project"
+                >
+                  <CardContent className="p-6 flex items-center gap-4">
+                    <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center">
+                      <Send className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-lg">Post New Project</h3>
+                      <p className="text-orange-100 text-sm">Submit your assignment details</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+
+              {/* Projects List */}
+              {projects.length === 0 ? (
+                <Card className="border-dashed border-2 border-slate-300 bg-white">
+                  <CardContent className="flex flex-col items-center justify-center py-20">
+                    <div className="w-20 h-20 bg-slate-100 rounded-2xl flex items-center justify-center mb-6">
+                      <Briefcase className="w-10 h-10 text-slate-400" />
+                    </div>
+                    <h3 className="text-2xl font-bold text-slate-800 mb-2">No projects yet</h3>
+                    <p className="text-slate-500 mb-8 text-center max-w-md">
+                      Post your first academic project to get started. Our experts will help you with your assignments.
+                    </p>
+                    <Button 
+                      size="lg" 
+                      className="shadow-lg bg-amber-500 hover:bg-amber-600"
+                      onClick={() => setLocation("/post-project")}
+                    >
+                      <Send className="w-5 h-5 mr-2" /> Post Your First Project
+                    </Button>
+                  </CardContent>
+                </Card>
+              ) : (
+                <div className="space-y-4">
+                  {projects.map((project) => (
+                    <Card key={project.id} className="bg-white hover:shadow-lg transition-shadow" data-testid={`card-project-${project.id}`}>
+                      <CardContent className="p-6">
+                        <div className="flex items-start justify-between">
+                          <div className="flex-1">
+                            <div className="flex items-center gap-3 mb-2">
+                              <Badge variant="outline" className="bg-slate-100 text-slate-700 font-mono text-xs">
+                                {project.assignmentId}
+                              </Badge>
+                              <Badge 
+                                className={
+                                  project.status === "Completed" ? "bg-emerald-100 text-emerald-700" :
+                                  project.status === "In-Progress" ? "bg-blue-100 text-blue-700" :
+                                  project.status === "Paid" ? "bg-green-100 text-green-700" :
+                                  "bg-amber-100 text-amber-700"
+                                }
+                              >
+                                {project.status}
+                              </Badge>
+                              <Badge 
+                                variant="outline"
+                                className={
+                                  project.assignmentStatus === "Completed" ? "bg-emerald-50 text-emerald-600 border-emerald-200" :
+                                  project.assignmentStatus === "In-Progress" ? "bg-blue-50 text-blue-600 border-blue-200" :
+                                  "bg-slate-50 text-slate-600 border-slate-200"
+                                }
+                              >
+                                {project.assignmentStatus}
+                              </Badge>
+                            </div>
+                            <h3 className="text-xl font-bold text-slate-900 mb-2">{project.title}</h3>
+                            <div className="flex flex-wrap gap-4 text-sm text-slate-600 mb-3">
+                              <span className="flex items-center gap-1">
+                                <Briefcase className="w-4 h-4" /> {project.subject}
+                              </span>
+                              <span className="flex items-center gap-1">
+                                <FileText className="w-4 h-4" /> {(() => {
+                                  try {
+                                    return JSON.parse(project.documentType).join(", ");
+                                  } catch {
+                                    return project.documentType;
+                                  }
+                                })()}
+                              </span>
+                              <span className="flex items-center gap-1">
+                                <Calendar className="w-4 h-4" /> Deadline: {new Date(project.deadline).toLocaleDateString()}
+                              </span>
+                            </div>
+                            {project.description && (
+                              <p className="text-slate-500 text-sm line-clamp-2">{project.description}</p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 ml-4">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setLocation(`/project/${project.id}`)}
+                              data-testid={`button-view-project-${project.id}`}
+                            >
+                              <Eye className="w-4 h-4 mr-1" /> View
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="text-red-500 hover:text-red-600 hover:bg-red-50"
+                              onClick={() => setDeleteProjectId(project.id)}
+                              data-testid={`button-delete-project-${project.id}`}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 mt-4 pt-4 border-t border-slate-100 text-xs text-slate-400">
+                          <Clock className="w-3 h-3" />
+                          <span>Posted {formatDate(project.createdAt)}</span>
                         </div>
                       </CardContent>
                     </Card>
@@ -876,7 +1061,7 @@ export default function Dashboard() {
         </main>
       </div>
 
-      {/* Delete Confirmation Dialog */}
+      {/* Delete Resume Confirmation Dialog */}
       <AlertDialog open={!!deleteResumeId} onOpenChange={() => setDeleteResumeId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -890,6 +1075,27 @@ export default function Dashboard() {
             <AlertDialogAction 
               className="bg-red-600 hover:bg-red-700"
               onClick={() => deleteResumeId && handleDeleteResume(deleteResumeId)}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Delete Project Confirmation Dialog */}
+      <AlertDialog open={!!deleteProjectId} onOpenChange={() => setDeleteProjectId(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Project?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This action cannot be undone. This will permanently delete your project and all associated files.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction 
+              className="bg-red-600 hover:bg-red-700"
+              onClick={() => deleteProjectId && handleDeleteProject(deleteProjectId)}
             >
               Delete
             </AlertDialogAction>

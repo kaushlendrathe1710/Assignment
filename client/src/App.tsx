@@ -10,6 +10,7 @@ import Templates from "@/pages/templates";
 import Login from "@/pages/login";
 import Dashboard from "@/pages/dashboard";
 import AdminDashboard from "@/pages/admin";
+import PostProject from "@/pages/post-project";
 
 function Router() {
   return (
@@ -20,6 +21,7 @@ function Router() {
       <Route path="/login" component={Login} />
       <Route path="/dashboard" component={Dashboard} />
       <Route path="/admin" component={AdminDashboard} />
+      <Route path="/post-project" component={PostProject} />
       <Route component={NotFound} />
     </Switch>
   );
