@@ -11,6 +11,7 @@ import Login from "@/pages/login";
 import Dashboard from "@/pages/dashboard";
 import AdminDashboard from "@/pages/admin";
 import PostProject from "@/pages/post-project";
+import TutorDashboard from "@/pages/tutor";
 
 function Router() {
   return (
@@ -21,6 +22,7 @@ function Router() {
       <Route path="/login" component={Login} />
       <Route path="/dashboard" component={Dashboard} />
       <Route path="/admin" component={AdminDashboard} />
+      <Route path="/tutor" component={TutorDashboard} />
       <Route path="/post-project" component={PostProject} />
       <Route component={NotFound} />
     </Switch>
