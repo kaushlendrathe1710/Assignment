@@ -334,13 +334,20 @@ export async function registerRoutes(
     }
 
     try {
-      const { name, phone, tutorSkills, tutorBio } = req.body;
+      const profileSchema = z.object({
+        name: z.string().min(1).max(100).optional(),
+        phone: z.string().max(20).optional(),
+        tutorSkills: z.string().max(500).optional(),
+        tutorBio: z.string().max(1000).optional()
+      });
+
+      const validatedData = profileSchema.parse(req.body);
       
       const updatedUser = await storage.updateUser(req.session.userId, {
-        name,
-        phone,
-        tutorSkills,
-        tutorBio
+        name: validatedData.name,
+        phone: validatedData.phone,
+        tutorSkills: validatedData.tutorSkills,
+        tutorBio: validatedData.tutorBio
       });
 
       res.json({ 
@@ -356,6 +363,9 @@ export async function registerRoutes(
         }
       });
     } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Invalid input", details: error.errors });
+      }
       console.error("Error updating profile:", error);
       res.status(500).json({ error: "Failed to update profile" });
     }
