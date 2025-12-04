@@ -1,8 +1,8 @@
 import { 
-  users, otpCodes, resumes, subscriptionPlans, userSubscriptions, downloadHistory,
+  users, otpCodes, resumes, subscriptionPlans, userSubscriptions, downloadHistory, projects, projectFiles,
   type User, type InsertUser, type OtpCode, type InsertOtpCode, type Resume, type InsertResume,
   type SubscriptionPlan, type InsertSubscriptionPlan, type UserSubscription, type InsertUserSubscription,
-  type DownloadHistory, type InsertDownloadHistory
+  type DownloadHistory, type InsertDownloadHistory, type Project, type InsertProject, type ProjectFile, type InsertProjectFile
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, gt, sql, desc } from "drizzle-orm";
@@ -59,6 +59,22 @@ export interface IStorage {
   getUserDownloads(userId: string): Promise<DownloadHistory[]>;
   decrementDownloadsRemaining(subscriptionId: string): Promise<void>;
   getDownloadHistoryCount(): Promise<number>;
+
+  // Project methods
+  createProject(project: InsertProject): Promise<Project>;
+  getProject(id: string): Promise<Project | undefined>;
+  getProjectByAssignmentId(assignmentId: string): Promise<Project | undefined>;
+  getProjectsByUserId(userId: string): Promise<Project[]>;
+  getAllProjects(): Promise<Project[]>;
+  updateProject(id: string, data: Partial<InsertProject>): Promise<Project>;
+  deleteProject(id: string): Promise<void>;
+  getProjectCount(): Promise<number>;
+  getNextAssignmentNumber(userId: string): Promise<number>;
+
+  // Project File methods
+  addProjectFile(file: InsertProjectFile): Promise<ProjectFile>;
+  getProjectFiles(projectId: string): Promise<ProjectFile[]>;
+  deleteProjectFile(id: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -335,6 +351,79 @@ export class DatabaseStorage implements IStorage {
   async getDownloadHistoryCount(): Promise<number> {
     const result = await db.select({ count: sql<number>`count(*)` }).from(downloadHistory);
     return Number(result[0]?.count || 0);
+  }
+
+  // Project methods
+  async createProject(project: InsertProject): Promise<Project> {
+    const [newProject] = await db.insert(projects).values(project).returning();
+    return newProject;
+  }
+
+  async getProject(id: string): Promise<Project | undefined> {
+    const [project] = await db.select().from(projects).where(eq(projects.id, id));
+    return project || undefined;
+  }
+
+  async getProjectByAssignmentId(assignmentId: string): Promise<Project | undefined> {
+    const [project] = await db.select().from(projects).where(eq(projects.assignmentId, assignmentId));
+    return project || undefined;
+  }
+
+  async getProjectsByUserId(userId: string): Promise<Project[]> {
+    return await db
+      .select()
+      .from(projects)
+      .where(eq(projects.userId, userId))
+      .orderBy(desc(projects.createdAt));
+  }
+
+  async getAllProjects(): Promise<Project[]> {
+    return await db.select().from(projects).orderBy(desc(projects.createdAt));
+  }
+
+  async updateProject(id: string, data: Partial<InsertProject>): Promise<Project> {
+    const [updated] = await db
+      .update(projects)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(projects.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteProject(id: string): Promise<void> {
+    await db.delete(projectFiles).where(eq(projectFiles.projectId, id));
+    await db.delete(projects).where(eq(projects.id, id));
+  }
+
+  async getProjectCount(): Promise<number> {
+    const result = await db.select({ count: sql<number>`count(*)` }).from(projects);
+    return Number(result[0]?.count || 0);
+  }
+
+  async getNextAssignmentNumber(userId: string): Promise<number> {
+    const result = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(projects)
+      .where(eq(projects.userId, userId));
+    return Number(result[0]?.count || 0) + 1;
+  }
+
+  // Project File methods
+  async addProjectFile(file: InsertProjectFile): Promise<ProjectFile> {
+    const [newFile] = await db.insert(projectFiles).values(file).returning();
+    return newFile;
+  }
+
+  async getProjectFiles(projectId: string): Promise<ProjectFile[]> {
+    return await db
+      .select()
+      .from(projectFiles)
+      .where(eq(projectFiles.projectId, projectId))
+      .orderBy(desc(projectFiles.createdAt));
+  }
+
+  async deleteProjectFile(id: string): Promise<void> {
+    await db.delete(projectFiles).where(eq(projectFiles.id, id));
   }
 }
 
