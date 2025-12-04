@@ -1,9 +1,11 @@
 import { 
   users, otpCodes, resumes, subscriptionPlans, userSubscriptions, downloadHistory, projects, projectFiles, projectApplications,
+  solutionSubmissions, solutionFiles,
   type User, type InsertUser, type OtpCode, type InsertOtpCode, type Resume, type InsertResume,
   type SubscriptionPlan, type InsertSubscriptionPlan, type UserSubscription, type InsertUserSubscription,
   type DownloadHistory, type InsertDownloadHistory, type Project, type InsertProject, type ProjectFile, type InsertProjectFile,
-  type ProjectApplication, type InsertProjectApplication
+  type ProjectApplication, type InsertProjectApplication,
+  type SolutionSubmission, type InsertSolutionSubmission, type SolutionFile, type InsertSolutionFile
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, gt, sql, desc } from "drizzle-orm";
@@ -106,6 +108,24 @@ export interface IStorage {
   addProjectFile(file: InsertProjectFile): Promise<ProjectFile>;
   getProjectFiles(projectId: string): Promise<ProjectFile[]>;
   deleteProjectFile(id: string): Promise<void>;
+
+  // Solution Submission methods
+  createSolutionSubmission(projectId: string, tutorId: string): Promise<SolutionSubmission>;
+  getSolutionSubmission(id: string): Promise<SolutionSubmission | undefined>;
+  getLatestSubmission(projectId: string): Promise<SolutionSubmission | undefined>;
+  getSubmissionsByProject(projectId: string): Promise<SolutionSubmission[]>;
+  getSubmissionsByTutor(tutorId: string): Promise<SolutionSubmission[]>;
+  acceptSubmission(submissionId: string, adminId: string, notes?: string): Promise<SolutionSubmission>;
+  rejectSubmission(submissionId: string, adminId: string, reason: string, notes?: string): Promise<SolutionSubmission>;
+  getNextSubmissionVersion(projectId: string): Promise<number>;
+  
+  // Solution File methods
+  addSolutionFile(file: InsertSolutionFile): Promise<SolutionFile>;
+  getSolutionFiles(submissionId: string): Promise<SolutionFile[]>;
+  deleteSolutionFile(id: string): Promise<void>;
+  
+  // Get projects by status for tutors (Change Order projects)
+  getChangeOrderProjectsForTutor(tutorId: string): Promise<Project[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -762,6 +782,119 @@ export class DatabaseStorage implements IStorage {
 
   async deleteProjectFile(id: string): Promise<void> {
     await db.delete(projectFiles).where(eq(projectFiles.id, id));
+  }
+
+  // Solution Submission methods
+  async createSolutionSubmission(projectId: string, tutorId: string): Promise<SolutionSubmission> {
+    const version = await this.getNextSubmissionVersion(projectId);
+    const [submission] = await db
+      .insert(solutionSubmissions)
+      .values({ projectId, tutorId, version, status: "pending_review" })
+      .returning();
+    return submission;
+  }
+
+  async getSolutionSubmission(id: string): Promise<SolutionSubmission | undefined> {
+    const [submission] = await db
+      .select()
+      .from(solutionSubmissions)
+      .where(eq(solutionSubmissions.id, id));
+    return submission || undefined;
+  }
+
+  async getLatestSubmission(projectId: string): Promise<SolutionSubmission | undefined> {
+    const [submission] = await db
+      .select()
+      .from(solutionSubmissions)
+      .where(eq(solutionSubmissions.projectId, projectId))
+      .orderBy(desc(solutionSubmissions.version))
+      .limit(1);
+    return submission || undefined;
+  }
+
+  async getSubmissionsByProject(projectId: string): Promise<SolutionSubmission[]> {
+    return await db
+      .select()
+      .from(solutionSubmissions)
+      .where(eq(solutionSubmissions.projectId, projectId))
+      .orderBy(desc(solutionSubmissions.version));
+  }
+
+  async getSubmissionsByTutor(tutorId: string): Promise<SolutionSubmission[]> {
+    return await db
+      .select()
+      .from(solutionSubmissions)
+      .where(eq(solutionSubmissions.tutorId, tutorId))
+      .orderBy(desc(solutionSubmissions.submittedAt));
+  }
+
+  async acceptSubmission(submissionId: string, adminId: string, notes?: string): Promise<SolutionSubmission> {
+    const [submission] = await db
+      .update(solutionSubmissions)
+      .set({ 
+        status: "accepted",
+        reviewedBy: adminId,
+        reviewedAt: new Date(),
+        adminNotes: notes,
+        updatedAt: new Date()
+      })
+      .where(eq(solutionSubmissions.id, submissionId))
+      .returning();
+    return submission;
+  }
+
+  async rejectSubmission(submissionId: string, adminId: string, reason: string, notes?: string): Promise<SolutionSubmission> {
+    const [submission] = await db
+      .update(solutionSubmissions)
+      .set({ 
+        status: "rejected",
+        rejectionReason: reason,
+        reviewedBy: adminId,
+        reviewedAt: new Date(),
+        adminNotes: notes,
+        updatedAt: new Date()
+      })
+      .where(eq(solutionSubmissions.id, submissionId))
+      .returning();
+    return submission;
+  }
+
+  async getNextSubmissionVersion(projectId: string): Promise<number> {
+    const result = await db
+      .select({ maxVersion: sql<number>`COALESCE(MAX(version), 0)` })
+      .from(solutionSubmissions)
+      .where(eq(solutionSubmissions.projectId, projectId));
+    return Number(result[0]?.maxVersion || 0) + 1;
+  }
+
+  // Solution File methods
+  async addSolutionFile(file: InsertSolutionFile): Promise<SolutionFile> {
+    const [newFile] = await db.insert(solutionFiles).values(file).returning();
+    return newFile;
+  }
+
+  async getSolutionFiles(submissionId: string): Promise<SolutionFile[]> {
+    return await db
+      .select()
+      .from(solutionFiles)
+      .where(eq(solutionFiles.submissionId, submissionId))
+      .orderBy(desc(solutionFiles.uploadedAt));
+  }
+
+  async deleteSolutionFile(id: string): Promise<void> {
+    await db.delete(solutionFiles).where(eq(solutionFiles.id, id));
+  }
+
+  // Get Change Order projects for tutor (projects that were rejected and need resubmission)
+  async getChangeOrderProjectsForTutor(tutorId: string): Promise<Project[]> {
+    return await db
+      .select()
+      .from(projects)
+      .where(and(
+        eq(projects.assignedTo, tutorId),
+        eq(projects.assignmentStatus, "Change Order")
+      ))
+      .orderBy(desc(projects.updatedAt));
   }
 }
 

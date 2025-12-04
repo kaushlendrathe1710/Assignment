@@ -209,3 +209,45 @@ export const insertProjectApplicationSchema = createInsertSchema(projectApplicat
 
 export type InsertProjectApplication = z.infer<typeof insertProjectApplicationSchema>;
 export type ProjectApplication = typeof projectApplications.$inferSelect;
+
+// Solution Submissions table - tracks tutor submission attempts for assigned projects
+export const solutionSubmissions = pgTable("solution_submissions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  projectId: varchar("project_id").references(() => projects.id).notNull(),
+  tutorId: varchar("tutor_id").references(() => users.id).notNull(),
+  version: integer("version").default(1).notNull(), // Submission version (1, 2, 3, etc.)
+  status: text("status").default("pending_review").notNull(), // pending_review, accepted, rejected
+  rejectionReason: text("rejection_reason"), // Reason for rejection (if rejected)
+  adminNotes: text("admin_notes"), // Additional notes from admin
+  reviewedBy: varchar("reviewed_by").references(() => users.id), // Admin who reviewed
+  reviewedAt: timestamp("reviewed_at"), // When it was reviewed
+  submittedAt: timestamp("submitted_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertSolutionSubmissionSchema = createInsertSchema(solutionSubmissions).omit({
+  id: true,
+  submittedAt: true,
+  updatedAt: true,
+});
+
+export type InsertSolutionSubmission = z.infer<typeof insertSolutionSubmissionSchema>;
+export type SolutionSubmission = typeof solutionSubmissions.$inferSelect;
+
+// Solution Files table - files attached to each submission
+export const solutionFiles = pgTable("solution_files", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  submissionId: varchar("submission_id").references(() => solutionSubmissions.id).notNull(),
+  fileName: text("file_name").notNull(),
+  fileUrl: text("file_url").notNull(),
+  fileSize: integer("file_size"), // File size in bytes
+  uploadedAt: timestamp("uploaded_at").defaultNow().notNull(),
+});
+
+export const insertSolutionFileSchema = createInsertSchema(solutionFiles).omit({
+  id: true,
+  uploadedAt: true,
+});
+
+export type InsertSolutionFile = z.infer<typeof insertSolutionFileSchema>;
+export type SolutionFile = typeof solutionFiles.$inferSelect;
