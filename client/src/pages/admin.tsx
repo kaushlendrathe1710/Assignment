@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { 
   LogOut, Loader2, Users, FileText, Download, 
   LayoutDashboard, Settings, Shield, Search,
-  Trash2, UserPlus, UserMinus, Crown, CreditCard, Plus, Edit, Check
+  Trash2, UserPlus, UserMinus, Crown, CreditCard, Plus, Edit, Check, Briefcase, Eye
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -234,6 +234,35 @@ interface UserSubscription {
   planPrice?: number;
 }
 
+interface Project {
+  id: string;
+  userId: string;
+  assignmentId: string;
+  title: string;
+  subject: string;
+  documentType: string;
+  numberOfPages: number;
+  englishLevel: string;
+  referencingStyle: string;
+  deadline: string;
+  description: string | null;
+  status: string;
+  assignmentStatus: string;
+  assignedTo: string | null;
+  assignedCoAdmin: string | null;
+  tutorPayment: string | null;
+  sPayment: string | null;
+  feedbackReview: string | null;
+  additionalNotes: string | null;
+  createdAt: string;
+  updatedAt: string;
+  userEmail?: string;
+  userName?: string | null;
+  assignedToName?: string | null;
+  assignedCoAdminName?: string | null;
+  files?: { id: string; fileName: string; fileUrl: string; }[];
+}
+
 export default function AdminDashboard() {
   const [_, setLocation] = useLocation();
   const [user, setUser] = useState<UserData | null>(null);
@@ -254,6 +283,11 @@ export default function AdminDashboard() {
   const [activatePlanId, setActivatePlanId] = useState<string>("");
   const [paymentRef, setPaymentRef] = useState("");
   const [subSearchQuery, setSubSearchQuery] = useState("");
+  
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectSearchQuery, setProjectSearchQuery] = useState("");
+  const [selectedProject, setSelectedProject] = useState<Project | null>(null);
+  const [editingProject, setEditingProject] = useState(false);
 
   useEffect(() => {
     checkAuth();
@@ -267,6 +301,8 @@ export default function AdminDashboard() {
         fetchStats();
       } else if (activeTab === "subscriptions") {
         fetchSubscriptions();
+      } else if (activeTab === "projects") {
+        fetchProjects();
       }
     }
   }, [activeTab, user]);
@@ -338,6 +374,39 @@ export default function AdminDashboard() {
       }
     } catch (error) {
       console.error("Failed to fetch subscriptions:", error);
+    }
+  };
+
+  const fetchProjects = async () => {
+    try {
+      const response = await fetch("/api/admin/projects");
+      if (response.ok) {
+        const data = await response.json();
+        setProjects(data.projects);
+      }
+    } catch (error) {
+      console.error("Failed to fetch projects:", error);
+    }
+  };
+
+  const handleUpdateProject = async (projectId: string, updates: Partial<Project>) => {
+    try {
+      const response = await fetch(`/api/admin/projects/${projectId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updates),
+      });
+      if (response.ok) {
+        toast.success("Project updated");
+        fetchProjects();
+        setSelectedProject(null);
+        setEditingProject(false);
+      } else {
+        const data = await response.json();
+        toast.error(data.error || "Failed to update project");
+      }
+    } catch (error) {
+      toast.error("Failed to update project");
     }
   };
 
@@ -527,6 +596,7 @@ export default function AdminDashboard() {
   const sidebarItems = [
     { id: "overview", icon: LayoutDashboard, label: "Dashboard" },
     { id: "users", icon: Users, label: "Users" },
+    { id: "projects", icon: Briefcase, label: "Projects" },
     { id: "admins", icon: Shield, label: "Admins", superAdminOnly: true },
     { id: "plans", icon: CreditCard, label: "Subscription Plans", superAdminOnly: true },
     { id: "subscriptions", icon: CreditCard, label: "User Subscriptions" },
@@ -605,6 +675,7 @@ export default function AdminDashboard() {
               <h1 className="text-2xl font-bold text-white">
                 {activeTab === "overview" && "Dashboard Overview"}
                 {activeTab === "users" && "User Management"}
+                {activeTab === "projects" && "Project Management"}
                 {activeTab === "admins" && "Admin Management"}
                 {activeTab === "plans" && "Subscription Plans"}
                 {activeTab === "subscriptions" && "User Subscriptions"}
@@ -613,6 +684,7 @@ export default function AdminDashboard() {
               <p className="text-slate-400 text-sm mt-1">
                 {activeTab === "overview" && "Monitor your platform statistics"}
                 {activeTab === "users" && "View and manage all registered users"}
+                {activeTab === "projects" && "View and manage all academic projects"}
                 {activeTab === "admins" && "Manage admin access and permissions"}
                 {activeTab === "plans" && "Create and manage subscription plans"}
                 {activeTab === "subscriptions" && "View and activate user subscriptions"}
@@ -813,6 +885,111 @@ export default function AdminDashboard() {
                       <TableRow>
                         <TableCell colSpan={isSuperAdmin ? 5 : 4} className="text-center py-8 text-slate-400">
                           No users found
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          )}
+
+          {activeTab === "projects" && (
+            <Card className="bg-slate-800 border-slate-700">
+              <CardHeader className="border-b border-slate-700">
+                <div className="flex items-center justify-between">
+                  <CardTitle className="text-white flex items-center gap-2">
+                    <Briefcase className="w-5 h-5 text-amber-400" />
+                    All Projects ({projects.length})
+                  </CardTitle>
+                  <div className="relative">
+                    <Search className="w-4 h-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400" />
+                    <Input
+                      placeholder="Search projects..."
+                      value={projectSearchQuery}
+                      onChange={(e) => setProjectSearchQuery(e.target.value)}
+                      className="pl-9 bg-slate-700 border-slate-600 text-white placeholder:text-slate-400 w-64"
+                      data-testid="input-search-projects"
+                    />
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="p-0">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="border-slate-700 hover:bg-slate-700/50">
+                      <TableHead className="text-slate-300">Assignment ID</TableHead>
+                      <TableHead className="text-slate-300">Title</TableHead>
+                      <TableHead className="text-slate-300">User</TableHead>
+                      <TableHead className="text-slate-300">Subject</TableHead>
+                      <TableHead className="text-slate-300">Deadline</TableHead>
+                      <TableHead className="text-slate-300">Status</TableHead>
+                      <TableHead className="text-slate-300 text-center">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {projects
+                      .filter(p => 
+                        p.title.toLowerCase().includes(projectSearchQuery.toLowerCase()) ||
+                        p.assignmentId.toLowerCase().includes(projectSearchQuery.toLowerCase()) ||
+                        (p.userName && p.userName.toLowerCase().includes(projectSearchQuery.toLowerCase())) ||
+                        (p.userEmail && p.userEmail.toLowerCase().includes(projectSearchQuery.toLowerCase()))
+                      )
+                      .map((project) => (
+                      <TableRow key={project.id} className="border-slate-700 hover:bg-slate-700/50" data-testid={`row-project-${project.id}`}>
+                        <TableCell className="font-mono text-xs text-amber-400">{project.assignmentId}</TableCell>
+                        <TableCell>
+                          <p className="font-medium text-white">{project.title}</p>
+                          <p className="text-xs text-slate-400">{project.documentType && (() => { try { return JSON.parse(project.documentType).join(", "); } catch { return project.documentType; } })()}</p>
+                        </TableCell>
+                        <TableCell>
+                          <p className="text-white">{project.userName || "Unknown"}</p>
+                          <p className="text-xs text-slate-400">{project.userEmail}</p>
+                        </TableCell>
+                        <TableCell className="text-slate-300">{project.subject}</TableCell>
+                        <TableCell className="text-slate-300">{new Date(project.deadline).toLocaleDateString()}</TableCell>
+                        <TableCell>
+                          <div className="flex flex-col gap-1">
+                            <Badge 
+                              className={
+                                project.status === "Completed" ? "bg-emerald-500/20 text-emerald-400" :
+                                project.status === "Paid" ? "bg-green-500/20 text-green-400" :
+                                "bg-amber-500/20 text-amber-400"
+                              }
+                            >
+                              {project.status}
+                            </Badge>
+                            <Badge 
+                              variant="outline"
+                              className={
+                                project.assignmentStatus === "Completed" ? "border-emerald-500/50 text-emerald-400" :
+                                project.assignmentStatus === "In-Progress" ? "border-blue-500/50 text-blue-400" :
+                                "border-slate-500 text-slate-400"
+                              }
+                            >
+                              {project.assignmentStatus}
+                            </Badge>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center justify-center gap-2">
+                            <Button 
+                              size="sm" 
+                              variant="outline"
+                              className="border-blue-500 text-blue-400 hover:bg-blue-500 hover:text-white"
+                              onClick={() => { setSelectedProject(project); setEditingProject(true); }}
+                              data-testid={`button-edit-project-${project.id}`}
+                            >
+                              <Edit className="w-4 h-4 mr-1" /> Manage
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    {projects.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={7} className="text-center py-8 text-slate-400">
+                          No projects found
                         </TableCell>
                       </TableRow>
                     )}
@@ -1245,6 +1422,250 @@ export default function AdminDashboard() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Project Edit Dialog */}
+      <Dialog open={editingProject && !!selectedProject} onOpenChange={(open) => { if (!open) { setEditingProject(false); setSelectedProject(null); } }}>
+        <DialogContent className="bg-slate-800 border-slate-700 max-w-3xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-white flex items-center gap-2">
+              <Briefcase className="w-5 h-5 text-amber-400" />
+              Manage Project: {selectedProject?.assignmentId}
+            </DialogTitle>
+          </DialogHeader>
+          {selectedProject && (
+            <ProjectEditForm 
+              project={selectedProject} 
+              adminUsers={users.filter(u => u.role === "admin" || u.role === "superadmin")}
+              onSave={(updates) => handleUpdateProject(selectedProject.id, updates)}
+              onCancel={() => { setEditingProject(false); setSelectedProject(null); }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function ProjectEditForm({ 
+  project, 
+  adminUsers,
+  onSave, 
+  onCancel 
+}: { 
+  project: Project; 
+  adminUsers: AdminUser[];
+  onSave: (updates: Partial<Project>) => void;
+  onCancel: () => void;
+}) {
+  const [formData, setFormData] = useState({
+    status: project.status,
+    assignmentStatus: project.assignmentStatus,
+    assignedTo: project.assignedTo || "",
+    assignedCoAdmin: project.assignedCoAdmin || "",
+    tutorPayment: project.tutorPayment || "",
+    sPayment: project.sPayment || "",
+    feedbackReview: project.feedbackReview || "",
+    additionalNotes: project.additionalNotes || "",
+  });
+
+  const handleSubmit = () => {
+    onSave({
+      status: formData.status,
+      assignmentStatus: formData.assignmentStatus,
+      assignedTo: formData.assignedTo || null,
+      assignedCoAdmin: formData.assignedCoAdmin || null,
+      tutorPayment: formData.tutorPayment || null,
+      sPayment: formData.sPayment || null,
+      feedbackReview: formData.feedbackReview || null,
+      additionalNotes: formData.additionalNotes || null,
+    });
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Project Details (Read-only) */}
+      <div className="bg-slate-700/50 rounded-lg p-4 space-y-3">
+        <h4 className="font-semibold text-white">Project Details</h4>
+        <div className="grid grid-cols-2 gap-4 text-sm">
+          <div>
+            <p className="text-slate-400">Title</p>
+            <p className="text-white font-medium">{project.title}</p>
+          </div>
+          <div>
+            <p className="text-slate-400">Subject</p>
+            <p className="text-white">{project.subject}</p>
+          </div>
+          <div>
+            <p className="text-slate-400">Document Type</p>
+            <p className="text-white">{(() => { try { return JSON.parse(project.documentType).join(", "); } catch { return project.documentType; } })()}</p>
+          </div>
+          <div>
+            <p className="text-slate-400">Pages</p>
+            <p className="text-white">{project.numberOfPages}</p>
+          </div>
+          <div>
+            <p className="text-slate-400">English Level</p>
+            <p className="text-white">{project.englishLevel}</p>
+          </div>
+          <div>
+            <p className="text-slate-400">Referencing Style</p>
+            <p className="text-white">{project.referencingStyle}</p>
+          </div>
+          <div>
+            <p className="text-slate-400">Deadline</p>
+            <p className="text-white">{new Date(project.deadline).toLocaleDateString()}</p>
+          </div>
+          <div>
+            <p className="text-slate-400">Posted By</p>
+            <p className="text-white">{project.userName || "Unknown"} ({project.userEmail})</p>
+          </div>
+        </div>
+        {project.description && (
+          <div>
+            <p className="text-slate-400">Description</p>
+            <p className="text-white text-sm">{project.description}</p>
+          </div>
+        )}
+        {project.files && project.files.length > 0 && (
+          <div>
+            <p className="text-slate-400 mb-2">Uploaded Files</p>
+            <div className="flex flex-wrap gap-2">
+              {project.files.map((file) => (
+                <a 
+                  key={file.id} 
+                  href={file.fileUrl} 
+                  target="_blank" 
+                  rel="noopener noreferrer"
+                  className="text-xs bg-slate-600 text-white px-2 py-1 rounded hover:bg-slate-500"
+                >
+                  {file.fileName}
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Admin Fields */}
+      <div className="space-y-4">
+        <h4 className="font-semibold text-white">Admin Management</h4>
+        
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <Label className="text-slate-300 mb-2 block">Payment Status</Label>
+            <Select
+              value={formData.status}
+              onValueChange={(value) => setFormData({ ...formData, status: value })}
+            >
+              <SelectTrigger className="bg-slate-700 border-slate-600 text-white">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="Un-Paid">Un-Paid</SelectItem>
+                <SelectItem value="Paid">Paid</SelectItem>
+                <SelectItem value="In-Progress">In-Progress</SelectItem>
+                <SelectItem value="Completed">Completed</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          
+          <div>
+            <Label className="text-slate-300 mb-2 block">Assignment Status</Label>
+            <Select
+              value={formData.assignmentStatus}
+              onValueChange={(value) => setFormData({ ...formData, assignmentStatus: value })}
+            >
+              <SelectTrigger className="bg-slate-700 border-slate-600 text-white">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="Pending">Pending</SelectItem>
+                <SelectItem value="In-Progress">In-Progress</SelectItem>
+                <SelectItem value="Completed">Completed</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div>
+            <Label className="text-slate-300 mb-2 block">Assign to Tutor</Label>
+            <Input
+              value={formData.assignedTo}
+              onChange={(e) => setFormData({ ...formData, assignedTo: e.target.value })}
+              placeholder="Tutor name/ID"
+              className="bg-slate-700 border-slate-600 text-white"
+            />
+          </div>
+
+          <div>
+            <Label className="text-slate-300 mb-2 block">Assign Co-Admin</Label>
+            <Select
+              value={formData.assignedCoAdmin}
+              onValueChange={(value) => setFormData({ ...formData, assignedCoAdmin: value })}
+            >
+              <SelectTrigger className="bg-slate-700 border-slate-600 text-white">
+                <SelectValue placeholder="Select admin" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">None</SelectItem>
+                {adminUsers.map((admin) => (
+                  <SelectItem key={admin.id} value={admin.id}>
+                    {admin.name || admin.email}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div>
+            <Label className="text-slate-300 mb-2 block">Tutor Payment</Label>
+            <Input
+              value={formData.tutorPayment}
+              onChange={(e) => setFormData({ ...formData, tutorPayment: e.target.value })}
+              placeholder="Payment amount/reference"
+              className="bg-slate-700 border-slate-600 text-white"
+            />
+          </div>
+
+          <div>
+            <Label className="text-slate-300 mb-2 block">S Payment</Label>
+            <Input
+              value={formData.sPayment}
+              onChange={(e) => setFormData({ ...formData, sPayment: e.target.value })}
+              placeholder="S payment reference"
+              className="bg-slate-700 border-slate-600 text-white"
+            />
+          </div>
+        </div>
+
+        <div>
+          <Label className="text-slate-300 mb-2 block">Feedback Review</Label>
+          <Input
+            value={formData.feedbackReview}
+            onChange={(e) => setFormData({ ...formData, feedbackReview: e.target.value })}
+            placeholder="Add feedback review"
+            className="bg-slate-700 border-slate-600 text-white"
+          />
+        </div>
+
+        <div>
+          <Label className="text-slate-300 mb-2 block">Additional Notes</Label>
+          <Input
+            value={formData.additionalNotes}
+            onChange={(e) => setFormData({ ...formData, additionalNotes: e.target.value })}
+            placeholder="Any additional notes"
+            className="bg-slate-700 border-slate-600 text-white"
+          />
+        </div>
+      </div>
+
+      <div className="flex gap-2 pt-4 border-t border-slate-700">
+        <Button onClick={handleSubmit} className="bg-emerald-600 hover:bg-emerald-700">
+          <Check className="w-4 h-4 mr-2" /> Save Changes
+        </Button>
+        <Button variant="outline" onClick={onCancel} className="border-slate-600 text-slate-300">
+          Cancel
+        </Button>
+      </div>
     </div>
   );
 }

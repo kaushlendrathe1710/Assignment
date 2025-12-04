@@ -935,14 +935,16 @@ export async function registerRoutes(
 
     try {
       const projectData = z.object({
-        title: z.string().min(1, "Title is required"),
+        title: z.string().min(1, "Title is required").max(200, "Title too long"),
         subject: z.string().min(1, "Subject is required"),
-        documentType: z.string(),
-        numberOfPages: z.number().min(0).default(0),
-        englishLevel: z.string().default("Basic"),
-        referencingStyle: z.string().default("APA"),
-        deadline: z.string(),
-        description: z.string().optional(),
+        documentType: z.string().min(1, "Document type is required"),
+        numberOfPages: z.number().int().min(0, "Pages cannot be negative").default(0),
+        englishLevel: z.enum(["Basic", "Intermediate", "Advanced", "Native"]).default("Basic"),
+        referencingStyle: z.enum(["APA", "MLA", "Harvard", "Chicago", "IEEE", "Vancouver", "Oxford", "Other"]).default("APA"),
+        deadline: z.string().refine((date) => new Date(date) >= new Date(new Date().toDateString()), {
+          message: "Deadline cannot be in the past",
+        }),
+        description: z.string().max(5000, "Description too long").optional(),
       }).parse(req.body);
 
       const user = await storage.getUser(req.session.userId);
@@ -1226,6 +1228,38 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error fetching project stats:", error);
       res.status(500).json({ error: "Failed to fetch project stats" });
+    }
+  });
+
+  // Update project (admin only) - for admin-specific fields
+  app.patch("/api/admin/projects/:id", requireAdmin, async (req, res) => {
+    try {
+      const project = await storage.getProject(req.params.id);
+      
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+
+      const updateData = z.object({
+        status: z.enum(["Un-Paid", "Paid", "In-Progress", "Completed"]).optional(),
+        assignmentStatus: z.enum(["Pending", "In-Progress", "Completed"]).optional(),
+        assignedTo: z.string().max(100).nullable().optional(),
+        assignedCoAdmin: z.string().uuid().nullable().optional(),
+        tutorPayment: z.string().max(200).nullable().optional(),
+        sPayment: z.string().max(200).nullable().optional(),
+        feedbackReview: z.string().max(1000).nullable().optional(),
+        additionalNotes: z.string().max(2000).nullable().optional(),
+      }).strict().parse(req.body);
+
+      const updatedProject = await storage.updateProject(req.params.id, updateData);
+
+      res.json({ project: updatedProject });
+    } catch (error) {
+      console.error("Error updating project:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: "Failed to update project" });
     }
   });
 
