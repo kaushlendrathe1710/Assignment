@@ -223,6 +223,20 @@ export default function Dashboard() {
     });
   }, [templateSearch, templateCategory]);
 
+  const sortedProjects = useMemo(() => {
+    return [...projects].sort((a, b) => {
+      if (projectSortField === "assignmentId") {
+        return projectSortDir === "asc" 
+          ? a.assignmentId.localeCompare(b.assignmentId)
+          : b.assignmentId.localeCompare(a.assignmentId);
+      } else {
+        const dateA = new Date(a.deadline).getTime();
+        const dateB = new Date(b.deadline).getTime();
+        return projectSortDir === "asc" ? dateA - dateB : dateB - dateA;
+      }
+    });
+  }, [projects, projectSortField, projectSortDir]);
+
   useEffect(() => {
     checkAuth();
     fetchResumes();
@@ -394,20 +408,6 @@ export default function Dashboard() {
     { id: "templates", icon: LayoutTemplate, label: "Templates" },
     { id: "profile", icon: User, label: "Profile" },
   ];
-
-  const sortedProjects = useMemo(() => {
-    return [...projects].sort((a, b) => {
-      if (projectSortField === "assignmentId") {
-        return projectSortDir === "asc" 
-          ? a.assignmentId.localeCompare(b.assignmentId)
-          : b.assignmentId.localeCompare(a.assignmentId);
-      } else {
-        const dateA = new Date(a.deadline).getTime();
-        const dateB = new Date(b.deadline).getTime();
-        return projectSortDir === "asc" ? dateA - dateB : dateB - dateA;
-      }
-    });
-  }, [projects, projectSortField, projectSortDir]);
 
   const toggleProjectSort = (field: "assignmentId" | "deadline") => {
     if (projectSortField === field) {
