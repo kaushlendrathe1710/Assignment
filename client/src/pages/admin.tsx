@@ -9,7 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { 
   LogOut, Loader2, Users, FileText, Download, 
   LayoutDashboard, Settings, Shield, Search,
-  Trash2, UserPlus, UserMinus, Crown, CreditCard, Plus, Edit, Check, Briefcase, Eye
+  Trash2, UserPlus, UserMinus, Crown, CreditCard, Plus, Edit, Check, Briefcase, Eye,
+  ArrowUpDown, ChevronDown, ChevronUp, MoreVertical, MessageCircle, ChevronLeft, ChevronRight
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -37,6 +38,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 function PlanForm({ 
   plan, 
@@ -288,6 +295,107 @@ export default function AdminDashboard() {
   const [projectSearchQuery, setProjectSearchQuery] = useState("");
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [editingProject, setEditingProject] = useState(false);
+  const [projectTab, setProjectTab] = useState("All");
+  const [projectSortKey, setProjectSortKey] = useState<"assignmentId" | "deadline" | "assignedTo">("deadline");
+  const [projectSortDir, setProjectSortDir] = useState<"asc" | "desc">("desc");
+
+  const projectTabs = [
+    "All", "New Assignment", "Approved", "Urgent", "Broadcasted", 
+    "Assigned", "Completed", "Accepted", "Rejected", "Cancelled"
+  ];
+
+  const filteredAndSortedProjects = projects
+    .filter(p => {
+      // Tab filter - maps tabs to status/assignmentStatus values
+      // Checks both fields for flexibility with varying backend implementations
+      if (projectTab !== "All") {
+        const matchesTab = (() => {
+          switch (projectTab) {
+            case "New Assignment":
+              return p.assignmentStatus === "Pending" && p.status === "Un-Paid";
+            case "Approved":
+              return p.status === "Paid" || p.assignmentStatus === "Approved";
+            case "Urgent":
+              return p.assignmentStatus === "Urgent";
+            case "Broadcasted":
+              return p.assignmentStatus === "Broadcasted";
+            case "Assigned":
+              return p.assignmentStatus === "In-Progress" || (p.assignedTo && p.assignedTo.length > 0);
+            case "Completed":
+              return p.assignmentStatus === "Completed" || p.status === "Completed";
+            case "Accepted":
+              return p.assignmentStatus === "Accepted" || p.status === "Accepted";
+            case "Rejected":
+              return p.assignmentStatus === "Rejected" || p.status === "Rejected";
+            case "Cancelled":
+              return p.assignmentStatus === "Cancelled" || p.status === "Cancelled";
+            default:
+              return true;
+          }
+        })();
+        if (!matchesTab) return false;
+      }
+      // Search filter - applied in addition to tab filter
+      if (projectSearchQuery) {
+        const query = projectSearchQuery.toLowerCase();
+        const matchesSearch = 
+          p.assignmentId.toLowerCase().includes(query) ||
+          p.title.toLowerCase().includes(query) ||
+          p.subject.toLowerCase().includes(query) ||
+          (p.userName && p.userName.toLowerCase().includes(query)) ||
+          (p.userEmail && p.userEmail.toLowerCase().includes(query)) ||
+          (p.assignedToName && p.assignedToName.toLowerCase().includes(query));
+        if (!matchesSearch) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      let comparison = 0;
+      if (projectSortKey === "assignmentId") {
+        comparison = a.assignmentId.localeCompare(b.assignmentId);
+      } else if (projectSortKey === "deadline") {
+        comparison = new Date(a.deadline).getTime() - new Date(b.deadline).getTime();
+      } else if (projectSortKey === "assignedTo") {
+        const nameA = a.assignedToName || "";
+        const nameB = b.assignedToName || "";
+        comparison = nameA.localeCompare(nameB);
+      }
+      return projectSortDir === "asc" ? comparison : -comparison;
+    });
+
+  const toggleProjectSort = (key: "assignmentId" | "deadline" | "assignedTo") => {
+    if (projectSortKey === key) {
+      setProjectSortDir(projectSortDir === "asc" ? "desc" : "asc");
+    } else {
+      setProjectSortKey(key);
+      setProjectSortDir("asc");
+    }
+  };
+
+  const getSortIcon = (key: "assignmentId" | "deadline" | "assignedTo") => {
+    if (projectSortKey !== key) return <ArrowUpDown className="w-3 h-3 opacity-50" />;
+    return projectSortDir === "asc" 
+      ? <ChevronUp className="w-3 h-3" /> 
+      : <ChevronDown className="w-3 h-3" />;
+  };
+
+  const handleCancelProject = async (projectId: string) => {
+    try {
+      const response = await fetch(`/api/admin/projects/${projectId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ assignmentStatus: "Cancelled" }),
+      });
+      if (response.ok) {
+        toast.success("Project cancelled successfully");
+        fetchProjects();
+      } else {
+        toast.error("Failed to cancel project");
+      }
+    } catch {
+      toast.error("Failed to cancel project");
+    }
+  };
 
   useEffect(() => {
     checkAuth();
@@ -895,108 +1003,215 @@ export default function AdminDashboard() {
           )}
 
           {activeTab === "projects" && (
-            <Card className="bg-slate-800 border-slate-700">
-              <CardHeader className="border-b border-slate-700">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-white flex items-center gap-2">
-                    <Briefcase className="w-5 h-5 text-amber-400" />
-                    All Projects ({projects.length})
-                  </CardTitle>
-                  <div className="relative">
-                    <Search className="w-4 h-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400" />
-                    <Input
-                      placeholder="Search projects..."
-                      value={projectSearchQuery}
-                      onChange={(e) => setProjectSearchQuery(e.target.value)}
-                      className="pl-9 bg-slate-700 border-slate-600 text-white placeholder:text-slate-400 w-64"
-                      data-testid="input-search-projects"
-                    />
-                  </div>
+            <div className="space-y-4">
+              {/* Title and Navigation */}
+              <div className="flex items-center justify-between">
+                <h2 className="text-2xl font-bold text-white">All Projects</h2>
+                <div className="flex items-center gap-2">
+                  <Button size="icon" variant="outline" className="border-slate-600 text-slate-300 hover:bg-slate-700" data-testid="button-prev-page">
+                    <ChevronLeft className="w-4 h-4" />
+                  </Button>
+                  <Button size="icon" variant="outline" className="border-slate-600 text-slate-300 hover:bg-slate-700" data-testid="button-next-page">
+                    <ChevronRight className="w-4 h-4" />
+                  </Button>
                 </div>
-              </CardHeader>
-              <CardContent className="p-0">
-                <Table>
-                  <TableHeader>
-                    <TableRow className="border-slate-700 hover:bg-slate-700/50">
-                      <TableHead className="text-slate-300">Assignment ID</TableHead>
-                      <TableHead className="text-slate-300">Title</TableHead>
-                      <TableHead className="text-slate-300">User</TableHead>
-                      <TableHead className="text-slate-300">Subject</TableHead>
-                      <TableHead className="text-slate-300">Deadline</TableHead>
-                      <TableHead className="text-slate-300">Status</TableHead>
-                      <TableHead className="text-slate-300 text-center">Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {projects
-                      .filter(p => 
-                        p.title.toLowerCase().includes(projectSearchQuery.toLowerCase()) ||
-                        p.assignmentId.toLowerCase().includes(projectSearchQuery.toLowerCase()) ||
-                        (p.userName && p.userName.toLowerCase().includes(projectSearchQuery.toLowerCase())) ||
-                        (p.userEmail && p.userEmail.toLowerCase().includes(projectSearchQuery.toLowerCase()))
-                      )
-                      .map((project) => (
-                      <TableRow key={project.id} className="border-slate-700 hover:bg-slate-700/50" data-testid={`row-project-${project.id}`}>
-                        <TableCell className="font-mono text-xs text-amber-400">{project.assignmentId}</TableCell>
-                        <TableCell>
-                          <p className="font-medium text-white">{project.title}</p>
-                          <p className="text-xs text-slate-400">{project.documentType && (() => { try { return JSON.parse(project.documentType).join(", "); } catch { return project.documentType; } })()}</p>
-                        </TableCell>
-                        <TableCell>
-                          <p className="text-white">{project.userName || "Unknown"}</p>
-                          <p className="text-xs text-slate-400">{project.userEmail}</p>
-                        </TableCell>
-                        <TableCell className="text-slate-300">{project.subject}</TableCell>
-                        <TableCell className="text-slate-300">{new Date(project.deadline).toLocaleDateString()}</TableCell>
-                        <TableCell>
-                          <div className="flex flex-col gap-1">
-                            <Badge 
-                              className={
-                                project.status === "Completed" ? "bg-emerald-500/20 text-emerald-400" :
-                                project.status === "Paid" ? "bg-green-500/20 text-green-400" :
-                                "bg-amber-500/20 text-amber-400"
-                              }
-                            >
-                              {project.status}
-                            </Badge>
-                            <Badge 
-                              variant="outline"
-                              className={
-                                project.assignmentStatus === "Completed" ? "border-emerald-500/50 text-emerald-400" :
-                                project.assignmentStatus === "In-Progress" ? "border-blue-500/50 text-blue-400" :
-                                "border-slate-500 text-slate-400"
-                              }
-                            >
-                              {project.assignmentStatus}
-                            </Badge>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center justify-center gap-2">
-                            <Button 
-                              size="sm" 
-                              variant="outline"
-                              className="border-blue-500 text-blue-400 hover:bg-blue-500 hover:text-white"
-                              onClick={() => { setSelectedProject(project); setEditingProject(true); }}
-                              data-testid={`button-edit-project-${project.id}`}
-                            >
-                              <Edit className="w-4 h-4 mr-1" /> Manage
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                    {projects.length === 0 && (
-                      <TableRow>
-                        <TableCell colSpan={7} className="text-center py-8 text-slate-400">
-                          No projects found
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </CardContent>
-            </Card>
+              </div>
+
+              {/* Filter Tabs */}
+              <div className="flex items-center gap-1 overflow-x-auto pb-2">
+                {projectTabs.map((tab) => (
+                  <Button
+                    key={tab}
+                    size="sm"
+                    variant={projectTab === tab ? "default" : "ghost"}
+                    className={
+                      projectTab === tab
+                        ? "bg-purple-600 hover:bg-purple-700 text-white whitespace-nowrap"
+                        : "text-slate-400 hover:text-white hover:bg-slate-700 whitespace-nowrap"
+                    }
+                    onClick={() => setProjectTab(tab)}
+                    data-testid={`tab-projects-${tab.toLowerCase().replace(/\s+/g, '-')}`}
+                  >
+                    {tab}
+                  </Button>
+                ))}
+              </div>
+
+              {/* Search and View */}
+              <div className="flex items-center justify-between">
+                <div className="relative">
+                  <Search className="w-4 h-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400" />
+                  <Input
+                    placeholder="Search projects..."
+                    value={projectSearchQuery}
+                    onChange={(e) => setProjectSearchQuery(e.target.value)}
+                    className="pl-9 bg-slate-800 border-slate-600 text-white placeholder:text-slate-400 w-72"
+                    data-testid="input-search-projects"
+                  />
+                </div>
+                <Button variant="outline" className="border-slate-600 text-slate-300 hover:bg-slate-700" data-testid="button-view-projects">
+                  <Eye className="w-4 h-4 mr-2" /> View
+                </Button>
+              </div>
+
+              {/* Projects Table */}
+              <Card className="bg-slate-800 border-slate-700">
+                <CardContent className="p-0">
+                  <div className="overflow-x-auto">
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="border-slate-700 hover:bg-slate-700/50">
+                          <TableHead 
+                            className={`cursor-pointer hover:text-white ${projectSortKey === "assignmentId" ? "text-white" : "text-slate-300"}`}
+                            onClick={() => toggleProjectSort("assignmentId")}
+                            data-testid="header-sort-assignment-id"
+                          >
+                            <div className="flex items-center gap-1">
+                              Assignment Id
+                              {getSortIcon("assignmentId")}
+                            </div>
+                          </TableHead>
+                          <TableHead className="text-slate-300">Assignment Title</TableHead>
+                          <TableHead className="text-slate-300">Subject</TableHead>
+                          <TableHead 
+                            className={`cursor-pointer hover:text-white ${projectSortKey === "deadline" ? "text-white" : "text-slate-300"}`}
+                            onClick={() => toggleProjectSort("deadline")}
+                            data-testid="header-sort-deadline"
+                          >
+                            <div className="flex items-center gap-1">
+                              Deadline
+                              {getSortIcon("deadline")}
+                            </div>
+                          </TableHead>
+                          <TableHead className="text-slate-300">Student</TableHead>
+                          <TableHead 
+                            className={`cursor-pointer hover:text-white ${projectSortKey === "assignedTo" ? "text-white" : "text-slate-300"}`}
+                            onClick={() => toggleProjectSort("assignedTo")}
+                            data-testid="header-sort-assigned-to"
+                          >
+                            <div className="flex items-center gap-1">
+                              Assigned To
+                              {getSortIcon("assignedTo")}
+                            </div>
+                          </TableHead>
+                          <TableHead className="text-slate-300">T Payment</TableHead>
+                          <TableHead className="text-slate-300">S Payment</TableHead>
+                          <TableHead className="text-slate-300">Pay Status</TableHead>
+                          <TableHead className="text-slate-300">Status</TableHead>
+                          <TableHead className="text-slate-300">Chat</TableHead>
+                          <TableHead className="text-slate-300">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {filteredAndSortedProjects.map((project) => (
+                          <TableRow key={project.id} className="border-slate-700 hover:bg-slate-700/50" data-testid={`row-project-${project.id}`}>
+                            <TableCell className="font-mono text-xs text-slate-300">{project.assignmentId}</TableCell>
+                            <TableCell className="text-white">{project.title}</TableCell>
+                            <TableCell className="text-slate-300 max-w-[150px] truncate">{project.subject}</TableCell>
+                            <TableCell className="text-slate-300 whitespace-nowrap">
+                              {new Date(project.deadline).toLocaleDateString('en-GB', { 
+                                day: 'numeric', 
+                                month: 'numeric', 
+                                year: 'numeric' 
+                              })} {new Date(project.deadline).toLocaleTimeString('en-GB', { 
+                                hour: '2-digit', 
+                                minute: '2-digit' 
+                              })}
+                            </TableCell>
+                            <TableCell className="text-slate-300">{project.userName || "-"}</TableCell>
+                            <TableCell className="text-slate-300">{project.assignedToName || "-"}</TableCell>
+                            <TableCell className="text-slate-300">{project.tutorPayment || "0"}</TableCell>
+                            <TableCell className="text-slate-300">{project.sPayment || "0"}</TableCell>
+                            <TableCell>
+                              <span className={
+                                project.status === "Paid" 
+                                  ? "text-emerald-400" 
+                                  : "text-amber-400"
+                              }>
+                                {project.status === "Paid" ? "Paid" : "Un-Paid"}
+                              </span>
+                            </TableCell>
+                            <TableCell>
+                              <span className={
+                                project.assignmentStatus === "Completed" ? "text-emerald-400" :
+                                project.assignmentStatus === "In-Progress" ? "text-blue-400" :
+                                project.assignmentStatus === "Cancelled" ? "text-red-400" :
+                                "text-amber-400"
+                              }>
+                                {project.assignmentStatus === "In-Progress" ? "Assigned" : project.assignmentStatus}
+                              </span>
+                            </TableCell>
+                            <TableCell>
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button 
+                                    size="sm" 
+                                    variant="ghost" 
+                                    className="text-slate-400 hover:text-white h-8 px-2"
+                                    data-testid={`button-chat-${project.id}`}
+                                  >
+                                    Chat <ChevronDown className="w-3 h-3 ml-1" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent className="bg-slate-800 border-slate-700">
+                                  <DropdownMenuItem className="text-slate-300 hover:text-white hover:bg-slate-700 cursor-pointer" data-testid={`menu-open-chat-${project.id}`}>
+                                    <MessageCircle className="w-4 h-4 mr-2" />
+                                    Open Chat
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem className="text-slate-300 hover:text-white hover:bg-slate-700 cursor-pointer" data-testid={`menu-view-conversation-${project.id}`}>
+                                    <Eye className="w-4 h-4 mr-2" />
+                                    View Conversation
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </TableCell>
+                            <TableCell>
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button 
+                                    size="icon" 
+                                    variant="ghost" 
+                                    className="text-slate-400 hover:text-white h-8 w-8"
+                                    data-testid={`button-actions-${project.id}`}
+                                  >
+                                    <MoreVertical className="w-4 h-4" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent className="bg-slate-800 border-slate-700">
+                                  <DropdownMenuItem 
+                                    className="text-slate-300 hover:text-white hover:bg-slate-700 cursor-pointer"
+                                    onClick={() => { setSelectedProject(project); setEditingProject(true); }}
+                                    data-testid={`menu-manage-${project.id}`}
+                                  >
+                                    <Edit className="w-4 h-4 mr-2" />
+                                    Manage
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem 
+                                    className="text-red-400 hover:text-red-300 hover:bg-slate-700 cursor-pointer"
+                                    onClick={() => handleCancelProject(project.id)}
+                                    data-testid={`menu-cancel-${project.id}`}
+                                  >
+                                    <Trash2 className="w-4 h-4 mr-2" />
+                                    Cancel Project
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                        {filteredAndSortedProjects.length === 0 && (
+                          <TableRow>
+                            <TableCell colSpan={12} className="text-center py-8 text-slate-400">
+                              No projects found
+                            </TableCell>
+                          </TableRow>
+                        )}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
           )}
 
           {activeTab === "admins" && isSuperAdmin && (
