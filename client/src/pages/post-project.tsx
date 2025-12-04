@@ -43,16 +43,15 @@ const referencingStyles = [
   "Other",
 ];
 
-interface UploadedFile {
+interface PendingFile {
+  file: File;
   name: string;
-  url: string;
 }
 
 export default function PostProject() {
   const [, setLocation] = useLocation();
   const [loading, setLoading] = useState(false);
-  const [files, setFiles] = useState<UploadedFile[]>([]);
-  const [uploadingFile, setUploadingFile] = useState(false);
+  const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
 
   const [formData, setFormData] = useState({
     title: "",
@@ -74,26 +73,36 @@ export default function PostProject() {
     }));
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
     if (!fileList || fileList.length === 0) return;
 
-    setUploadingFile(true);
-    
     for (let i = 0; i < fileList.length; i++) {
       const file = fileList[i];
-      const fileName = file.name;
-      const fileUrl = URL.createObjectURL(file);
-      
-      setFiles((prev) => [...prev, { name: fileName, url: fileUrl }]);
+      setPendingFiles((prev) => [...prev, { file, name: file.name }]);
     }
     
-    setUploadingFile(false);
     e.target.value = "";
   };
 
   const removeFile = (index: number) => {
-    setFiles((prev) => prev.filter((_, i) => i !== index));
+    setPendingFiles((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const uploadFiles = async (projectId: string): Promise<void> => {
+    for (const pendingFile of pendingFiles) {
+      const formDataUpload = new FormData();
+      formDataUpload.append("file", pendingFile.file);
+
+      const response = await fetch(`/api/projects/${projectId}/files`, {
+        method: "POST",
+        body: formDataUpload,
+      });
+
+      if (!response.ok) {
+        console.error("Failed to upload file:", pendingFile.name);
+      }
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -140,6 +149,11 @@ export default function PostProject() {
       }
 
       const { project } = await response.json();
+
+      // Upload files if any
+      if (pendingFiles.length > 0) {
+        await uploadFiles(project.id);
+      }
 
       toast.success("Project posted successfully!");
       setLocation("/dashboard?tab=projects");
@@ -345,7 +359,7 @@ export default function PostProject() {
                   id="file-upload"
                   className="hidden"
                   multiple
-                  onChange={handleFileUpload}
+                  onChange={handleFileSelect}
                   accept=".pdf,.doc,.docx,.txt,.ppt,.pptx,.xls,.xlsx,.png,.jpg,.jpeg"
                   data-testid="input-file-upload"
                 />
@@ -353,15 +367,9 @@ export default function PostProject() {
                   htmlFor="file-upload"
                   className="cursor-pointer flex flex-col items-center"
                 >
-                  {uploadingFile ? (
-                    <Loader2 className="w-10 h-10 text-primary animate-spin mb-4" />
-                  ) : (
-                    <FileUp className="w-10 h-10 text-slate-400 mb-4" />
-                  )}
+                  <FileUp className="w-10 h-10 text-slate-400 mb-4" />
                   <p className="text-slate-600 font-medium mb-1">
-                    {uploadingFile
-                      ? "Uploading..."
-                      : "Upload Assignment Guidelines and Supporting Docs"}
+                    Upload Assignment Guidelines and Supporting Docs
                   </p>
                   <p className="text-slate-400 text-sm">
                     Click to upload or drag and drop
@@ -372,11 +380,11 @@ export default function PostProject() {
                 </label>
               </div>
 
-              {files.length > 0 && (
+              {pendingFiles.length > 0 && (
                 <div className="space-y-2">
-                  <Label>Uploaded Files</Label>
+                  <Label>Selected Files ({pendingFiles.length})</Label>
                   <div className="space-y-2">
-                    {files.map((file, index) => (
+                    {pendingFiles.map((file, index) => (
                       <div
                         key={index}
                         className="flex items-center justify-between bg-slate-50 p-3 rounded-lg"

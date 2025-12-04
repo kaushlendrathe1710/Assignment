@@ -4,6 +4,41 @@ import { storage } from "./storage";
 import { initializeEmailTransporter, sendOtpEmail, generateOtp } from "./email";
 import { z } from "zod";
 import { insertUserSchema, insertOtpCodeSchema } from "@shared/schema";
+import multer from "multer";
+import path from "path";
+import fs from "fs";
+
+// Configure uploads directory
+const uploadsDir = path.join(process.cwd(), "uploads");
+if (!fs.existsSync(uploadsDir)) {
+  fs.mkdirSync(uploadsDir, { recursive: true });
+}
+
+// Configure multer for file uploads
+const multerStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    cb(null, uploadsDir);
+  },
+  filename: (req, file, cb) => {
+    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
+    const ext = path.extname(file.originalname);
+    cb(null, `${uniqueSuffix}${ext}`);
+  },
+});
+
+const upload = multer({
+  storage: multerStorage,
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = [".pdf", ".doc", ".docx", ".txt", ".ppt", ".pptx", ".xls", ".xlsx", ".png", ".jpg", ".jpeg"];
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (allowedTypes.includes(ext)) {
+      cb(null, true);
+    } else {
+      cb(new Error("Invalid file type"));
+    }
+  },
+});
 
 // Initialize email on startup
 initializeEmailTransporter();
@@ -1083,8 +1118,8 @@ export async function registerRoutes(
     }
   });
 
-  // Add file to project
-  app.post("/api/projects/:id/files", async (req, res) => {
+  // Add file to project (with file upload)
+  app.post("/api/projects/:id/files", upload.single("file"), async (req, res) => {
     if (!req.session.userId) {
       return res.status(401).json({ error: "Not authenticated" });
     }
@@ -1103,26 +1138,25 @@ export async function registerRoutes(
         return res.status(403).json({ error: "Access denied" });
       }
 
-      const fileData = z.object({
-        fileName: z.string().min(1),
-        fileUrl: z.string().min(1),
-        fileType: z.string().default("guideline"),
-      }).parse(req.body);
+      // Check if file was uploaded
+      if (!req.file) {
+        return res.status(400).json({ error: "No file uploaded" });
+      }
+
+      // Create file URL
+      const fileUrl = `/uploads/${req.file.filename}`;
 
       const file = await storage.addProjectFile({
         projectId: project.id,
-        fileName: fileData.fileName,
-        fileUrl: fileData.fileUrl,
-        fileType: fileData.fileType,
+        fileName: req.file.originalname,
+        fileUrl: fileUrl,
+        fileType: "guideline",
         uploadedBy: req.session.userId,
       });
 
       res.json({ file });
     } catch (error) {
       console.error("Error adding file:", error);
-      if (error instanceof z.ZodError) {
-        return res.status(400).json({ error: error.errors[0].message });
-      }
       res.status(500).json({ error: "Failed to add file" });
     }
   });
