@@ -125,3 +125,56 @@ export const insertDownloadHistorySchema = createInsertSchema(downloadHistory).o
 
 export type InsertDownloadHistory = z.infer<typeof insertDownloadHistorySchema>;
 export type DownloadHistory = typeof downloadHistory.$inferSelect;
+
+// Projects table - stores user posted projects/assignments
+export const projects = pgTable("projects", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  assignmentId: text("assignment_id").notNull(), // Auto-generated ID like Gen_UserName_Date_Number
+  userId: varchar("user_id").references(() => users.id).notNull(),
+  title: text("title").notNull(),
+  subject: text("subject").notNull(), // General academic writing, Case study, etc.
+  documentType: text("document_type").notNull(), // JSON array: ["Word", "PPT", "Excel", "Miscellaneous"]
+  numberOfPages: integer("number_of_pages").default(0).notNull(),
+  englishLevel: text("english_level").default("Basic").notNull(), // Basic, Intermediate, Advanced
+  referencingStyle: text("referencing_style").default("APA").notNull(), // APA, MLA, Harvard, Chicago
+  deadline: timestamp("deadline").notNull(),
+  description: text("description"),
+  additionalNotes: text("additional_notes"),
+  status: text("status").default("Un-Paid").notNull(), // Un-Paid, Paid, In-Progress, Completed
+  assignmentStatus: text("assignment_status").default("Pending").notNull(), // Pending, In-Progress, Completed
+  tutorPayment: integer("tutor_payment").default(0),
+  sPayment: integer("s_payment").default(0),
+  feedbackReview: text("feedback_review"),
+  assignedTo: varchar("assigned_to").references(() => users.id),
+  assignedCoAdmin: varchar("assigned_co_admin").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertProjectSchema = createInsertSchema(projects).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertProject = z.infer<typeof insertProjectSchema>;
+export type Project = typeof projects.$inferSelect;
+
+// Project Files table - stores uploaded guideline files for projects
+export const projectFiles = pgTable("project_files", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  projectId: varchar("project_id").references(() => projects.id).notNull(),
+  fileName: text("file_name").notNull(),
+  fileUrl: text("file_url").notNull(),
+  fileType: text("file_type").notNull(), // guideline, submission
+  uploadedBy: varchar("uploaded_by").references(() => users.id).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertProjectFileSchema = createInsertSchema(projectFiles).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertProjectFile = z.infer<typeof insertProjectFileSchema>;
+export type ProjectFile = typeof projectFiles.$inferSelect;
