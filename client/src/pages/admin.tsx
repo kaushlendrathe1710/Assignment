@@ -11,7 +11,7 @@ import {
   LayoutDashboard, Settings, Shield, Search,
   Trash2, UserPlus, UserMinus, Crown, CreditCard, Plus, Edit, Check, Briefcase, Eye,
   ArrowUpDown, ChevronDown, ChevronUp, MoreVertical, MessageCircle, ChevronLeft, ChevronRight,
-  BookOpen, GraduationCap
+  BookOpen, GraduationCap, X
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -341,9 +341,16 @@ export default function AdminDashboard() {
   const [loadingApplications, setLoadingApplications] = useState(false);
   const [assigningTutor, setAssigningTutor] = useState<string | null>(null);
 
+  const [showSubmissionReviewDialog, setShowSubmissionReviewDialog] = useState<string | null>(null);
+  const [currentSubmission, setCurrentSubmission] = useState<any>(null);
+  const [loadingSubmission, setLoadingSubmission] = useState(false);
+  const [reviewingSubmission, setReviewingSubmission] = useState(false);
+  const [rejectionReason, setRejectionReason] = useState("");
+  const [adminNotes, setAdminNotes] = useState("");
+
   const projectTabs = [
     "All", "New Assignment", "Approved", "Urgent", "Broadcasted", 
-    "Assigned", "Completed", "Accepted", "Rejected", "Cancelled"
+    "Assigned", "Completed", "Accepted", "Change Order", "Rejected", "Cancelled"
   ];
 
   const filteredAndSortedProjects = projects
@@ -377,6 +384,8 @@ export default function AdminDashboard() {
               return p.assignmentStatus === "Accepted";
             case "Rejected":
               return p.assignmentStatus === "Rejected";
+            case "Change Order":
+              return p.assignmentStatus === "Change Order";
             case "Cancelled":
               return p.assignmentStatus === "Cancelled";
             default:
@@ -526,6 +535,86 @@ export default function AdminDashboard() {
       toast.error("Failed to assign tutor");
     } finally {
       setAssigningTutor(null);
+    }
+  };
+
+  const handleOpenSubmissionReview = async (projectId: string) => {
+    setShowSubmissionReviewDialog(projectId);
+    setLoadingSubmission(true);
+    setRejectionReason("");
+    setAdminNotes("");
+    try {
+      const response = await fetch(`/api/admin/projects/${projectId}/latest-submission`);
+      if (response.ok) {
+        const data = await response.json();
+        setCurrentSubmission(data.submission);
+      } else {
+        toast.error("Failed to fetch submission");
+      }
+    } catch {
+      toast.error("Failed to fetch submission");
+    } finally {
+      setLoadingSubmission(false);
+    }
+  };
+
+  const handleAcceptSubmission = async () => {
+    if (!currentSubmission) return;
+    setReviewingSubmission(true);
+    try {
+      const response = await fetch(`/api/admin/submissions/${currentSubmission.id}/accept`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notes: adminNotes || undefined }),
+      });
+      if (response.ok) {
+        toast.success("Submission accepted successfully");
+        setShowSubmissionReviewDialog(null);
+        setCurrentSubmission(null);
+        setAdminNotes("");
+        fetchProjects();
+      } else {
+        const data = await response.json();
+        toast.error(data.error || "Failed to accept submission");
+      }
+    } catch {
+      toast.error("Failed to accept submission");
+    } finally {
+      setReviewingSubmission(false);
+    }
+  };
+
+  const handleRejectSubmission = async () => {
+    if (!currentSubmission) return;
+    if (!rejectionReason.trim()) {
+      toast.error("Please provide a reason for rejection");
+      return;
+    }
+    setReviewingSubmission(true);
+    try {
+      const response = await fetch(`/api/admin/submissions/${currentSubmission.id}/reject`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ 
+          reason: rejectionReason,
+          notes: adminNotes || undefined
+        }),
+      });
+      if (response.ok) {
+        toast.success("Submission rejected. Tutor will need to resubmit.");
+        setShowSubmissionReviewDialog(null);
+        setCurrentSubmission(null);
+        setRejectionReason("");
+        setAdminNotes("");
+        fetchProjects();
+      } else {
+        const data = await response.json();
+        toast.error(data.error || "Failed to reject submission");
+      }
+    } catch {
+      toast.error("Failed to reject submission");
+    } finally {
+      setReviewingSubmission(false);
     }
   };
 
@@ -1583,6 +1672,40 @@ export default function AdminDashboard() {
                                     </DropdownMenuContent>
                                   </DropdownMenu>
                                 </div>
+                              ) : projectTab === "Completed" ? (
+                                <div className="flex items-center gap-2">
+                                  <Button 
+                                    size="sm" 
+                                    className="bg-yellow-600 hover:bg-yellow-700 text-white h-7 px-3"
+                                    onClick={() => handleOpenSubmissionReview(project.id)}
+                                    data-testid={`button-review-${project.id}`}
+                                  >
+                                    <FileText className="w-3 h-3 mr-1" />
+                                    Review Submission
+                                  </Button>
+                                  <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                      <Button 
+                                        size="icon" 
+                                        variant="ghost" 
+                                        className="text-slate-400 hover:text-white h-8 w-8"
+                                        data-testid={`button-actions-${project.id}`}
+                                      >
+                                        <MoreVertical className="w-4 h-4" />
+                                      </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent className="bg-slate-800 border-slate-700">
+                                      <DropdownMenuItem 
+                                        className="text-slate-300 hover:text-white hover:bg-slate-700 cursor-pointer"
+                                        onClick={() => { setSelectedProject(project); setEditingProject(true); }}
+                                        data-testid={`menu-manage-${project.id}`}
+                                      >
+                                        <Edit className="w-4 h-4 mr-2" />
+                                        Manage
+                                      </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                  </DropdownMenu>
+                                </div>
                               ) : (
                                 <DropdownMenu>
                                   <DropdownMenuTrigger asChild>
@@ -1992,6 +2115,171 @@ export default function AdminDashboard() {
                       Close
                     </Button>
                   </div>
+                </div>
+              </DialogContent>
+            </Dialog>
+          )}
+
+          {/* Submission Review Dialog */}
+          {showSubmissionReviewDialog && (
+            <Dialog open={true} onOpenChange={() => { setShowSubmissionReviewDialog(null); setCurrentSubmission(null); setRejectionReason(""); setAdminNotes(""); }}>
+              <DialogContent className="bg-slate-800 border-slate-700 max-w-2xl">
+                <DialogHeader>
+                  <DialogTitle className="text-white flex items-center gap-2">
+                    <FileText className="w-5 h-5 text-yellow-400" />
+                    Review Submission
+                  </DialogTitle>
+                </DialogHeader>
+                <div className="space-y-4">
+                  {loadingSubmission ? (
+                    <div className="flex items-center justify-center py-8">
+                      <Loader2 className="w-6 h-6 animate-spin text-yellow-400" />
+                      <span className="ml-2 text-slate-400">Loading submission...</span>
+                    </div>
+                  ) : !currentSubmission ? (
+                    <div className="text-center py-8 text-slate-400">
+                      No submission found for this project yet.
+                    </div>
+                  ) : (
+                    <>
+                      <div className="p-4 bg-slate-700/50 rounded-lg space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-400">Submission Version:</span>
+                          <Badge className="bg-blue-500/20 text-blue-400">v{currentSubmission.version}</Badge>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-400">Status:</span>
+                          <Badge className={
+                            currentSubmission.status === "pending_review" ? "bg-yellow-500/20 text-yellow-400" :
+                            currentSubmission.status === "accepted" ? "bg-emerald-500/20 text-emerald-400" :
+                            "bg-red-500/20 text-red-400"
+                          }>
+                            {currentSubmission.status === "pending_review" ? "Pending Review" : 
+                             currentSubmission.status === "accepted" ? "Accepted" : "Rejected"}
+                          </Badge>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-400">Submitted:</span>
+                          <span className="text-white">
+                            {new Date(currentSubmission.submittedAt).toLocaleDateString('en-GB', {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit'
+                            })}
+                          </span>
+                        </div>
+                      </div>
+
+                      {currentSubmission.files && currentSubmission.files.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-sm text-slate-400 font-medium">Submitted Files:</p>
+                          <div className="grid gap-2">
+                            {currentSubmission.files.map((file: any) => (
+                              <a
+                                key={file.id}
+                                href={file.fileUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center justify-between p-3 bg-slate-700 rounded-lg hover:bg-slate-600 transition-colors"
+                              >
+                                <div className="flex items-center gap-2">
+                                  <FileText className="w-4 h-4 text-blue-400" />
+                                  <span className="text-white">{file.fileName}</span>
+                                </div>
+                                <Badge variant="outline" className="text-slate-400 border-slate-500">
+                                  Download
+                                </Badge>
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {currentSubmission.status === "pending_review" && (
+                        <>
+                          <div className="space-y-2">
+                            <label className="text-sm text-slate-400">Rejection Reason (required if rejecting):</label>
+                            <textarea
+                              value={rejectionReason}
+                              onChange={(e) => setRejectionReason(e.target.value)}
+                              placeholder="Enter the reason for rejection..."
+                              className="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded-lg text-white placeholder:text-slate-500 resize-none h-20"
+                              data-testid="textarea-rejection-reason"
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <label className="text-sm text-slate-400">Admin Notes (optional):</label>
+                            <textarea
+                              value={adminNotes}
+                              onChange={(e) => setAdminNotes(e.target.value)}
+                              placeholder="Add any additional notes..."
+                              className="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded-lg text-white placeholder:text-slate-500 resize-none h-20"
+                              data-testid="textarea-admin-notes"
+                            />
+                          </div>
+                          <div className="flex justify-end gap-2 pt-4 border-t border-slate-700">
+                            <Button 
+                              variant="outline" 
+                              className="border-slate-600 text-slate-300"
+                              onClick={() => { setShowSubmissionReviewDialog(null); setCurrentSubmission(null); setRejectionReason(""); setAdminNotes(""); }}
+                            >
+                              Cancel
+                            </Button>
+                            <Button 
+                              className="bg-red-600 hover:bg-red-700 text-white"
+                              onClick={handleRejectSubmission}
+                              disabled={reviewingSubmission || !rejectionReason.trim()}
+                              data-testid="button-reject-submission"
+                            >
+                              {reviewingSubmission ? (
+                                <>
+                                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                  Processing...
+                                </>
+                              ) : (
+                                <>
+                                  <X className="w-4 h-4 mr-2" />
+                                  Reject & Request Revision
+                                </>
+                              )}
+                            </Button>
+                            <Button 
+                              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                              onClick={handleAcceptSubmission}
+                              disabled={reviewingSubmission}
+                              data-testid="button-accept-submission"
+                            >
+                              {reviewingSubmission ? (
+                                <>
+                                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                  Processing...
+                                </>
+                              ) : (
+                                <>
+                                  <Check className="w-4 h-4 mr-2" />
+                                  Accept Submission
+                                </>
+                              )}
+                            </Button>
+                          </div>
+                        </>
+                      )}
+
+                      {currentSubmission.status !== "pending_review" && (
+                        <div className="flex justify-end pt-4 border-t border-slate-700">
+                          <Button 
+                            variant="outline" 
+                            className="border-slate-600 text-slate-300"
+                            onClick={() => { setShowSubmissionReviewDialog(null); setCurrentSubmission(null); }}
+                          >
+                            Close
+                          </Button>
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
               </DialogContent>
             </Dialog>

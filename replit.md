@@ -70,6 +70,11 @@ Preferred communication style: Simple, everyday language.
 - **user_subscriptions**: Links users to plans with validity periods and usage tracking
 - **download_history**: Audit trail of resume downloads with timestamps and format tracking
 - **user_sessions**: PostgreSQL-based session store for Express sessions
+- **projects**: User-posted assignments with title, subject, deadline, status, and tutor assignment
+- **project_files**: Uploaded guideline files for projects
+- **project_applications**: Tutor applications for broadcasted projects (pending/assigned/rejected/withdrawn)
+- **solution_submissions**: Tracks tutor submission attempts with version, status (pending_review/accepted/rejected), rejection reason
+- **solution_files**: Files attached to each solution submission
 
 **Schema Design Principles:**
 - UUID-based primary keys using PostgreSQL's gen_random_uuid()
