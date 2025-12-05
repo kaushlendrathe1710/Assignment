@@ -1261,7 +1261,11 @@ export class DatabaseStorage implements IStorage {
       quantity = numberOfWords;
       
       // Check if below minimum threshold
-      if (numberOfWords <= minWordThreshold || numberOfPages <= minPageThreshold) {
+      // Apply minimum if: words <= threshold OR (pages provided AND pages <= threshold)
+      const belowWordThreshold = numberOfWords <= minWordThreshold;
+      const belowPageThreshold = numberOfPages > 0 && numberOfPages <= minPageThreshold;
+      
+      if (belowWordThreshold || belowPageThreshold) {
         subtotal = minPayment;
         rateValue = minPayment;
         minApplied = true;

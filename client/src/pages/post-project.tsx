@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Badge } from "@/components/ui/badge";
 import {
   Select,
   SelectContent,
@@ -13,7 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ArrowLeft, Loader2, FileUp, X, Send } from "lucide-react";
+import { ArrowLeft, Loader2, FileUp, X, Send, Calculator, Info } from "lucide-react";
 import { toast } from "sonner";
 
 const subjects = [
@@ -52,6 +53,21 @@ export default function PostProject() {
   const [, setLocation] = useLocation();
   const [loading, setLoading] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
+  const [pricingPreview, setPricingPreview] = useState<{
+    hasPlan: boolean;
+    planName?: string;
+    pricing: {
+      requiresAdminApproval: boolean;
+      breakdown?: Array<{ type: string; description: string; amount: number | null }>;
+      subtotal?: number;
+      discountAmount?: number;
+      discountDescription?: string | null;
+      total?: number;
+      message?: string;
+    } | null;
+    message?: string;
+  } | null>(null);
+  const [loadingPricing, setLoadingPricing] = useState(false);
 
   const [formData, setFormData] = useState({
     title: "",
@@ -59,6 +75,7 @@ export default function PostProject() {
     documentTypes: [] as string[],
     numberOfPages: 0,
     numberOfWords: 0,
+    numberOfSlides: 0,
     englishLevel: "Basic",
     referencingStyle: "APA",
     deadline: "",
@@ -73,6 +90,49 @@ export default function PostProject() {
         : prev.documentTypes.filter((t) => t !== type),
     }));
   };
+
+  useEffect(() => {
+    const fetchPricingPreview = async () => {
+      if (formData.documentTypes.length === 0) {
+        setPricingPreview(null);
+        return;
+      }
+
+      if (formData.numberOfWords === 0 && formData.numberOfPages === 0 && formData.numberOfSlides === 0) {
+        setPricingPreview(null);
+        return;
+      }
+
+      setLoadingPricing(true);
+      try {
+        const response = await fetch("/api/projects/preview-pricing", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            documentType: JSON.stringify(formData.documentTypes),
+            numberOfWords: formData.numberOfWords,
+            numberOfPages: formData.numberOfPages,
+            numberOfSlides: formData.numberOfSlides,
+          }),
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          setPricingPreview(data);
+        } else {
+          setPricingPreview(null);
+        }
+      } catch (error) {
+        console.error("Error fetching pricing preview:", error);
+        setPricingPreview(null);
+      } finally {
+        setLoadingPricing(false);
+      }
+    };
+
+    const debounceTimeout = setTimeout(fetchPricingPreview, 500);
+    return () => clearTimeout(debounceTimeout);
+  }, [formData.documentTypes, formData.numberOfWords, formData.numberOfPages, formData.numberOfSlides]);
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
@@ -126,6 +186,16 @@ export default function PostProject() {
       return;
     }
 
+    if (formData.documentTypes.includes("Word") && formData.numberOfWords <= 0) {
+      toast.error("Please enter the number of words for Word documents");
+      return;
+    }
+
+    if (formData.documentTypes.includes("PPT") && formData.numberOfSlides <= 0) {
+      toast.error("Please enter the number of slides for PPT presentations");
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -138,6 +208,7 @@ export default function PostProject() {
           documentType: JSON.stringify(formData.documentTypes),
           numberOfPages: formData.numberOfPages,
           numberOfWords: formData.numberOfWords,
+          numberOfSlides: formData.numberOfSlides,
           englishLevel: formData.englishLevel,
           referencingStyle: formData.referencingStyle,
           deadline: formData.deadline,
@@ -251,44 +322,69 @@ export default function PostProject() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="space-y-2">
-                  <Label htmlFor="words">Number of Words</Label>
-                  <Input
-                    id="words"
-                    type="number"
-                    min="0"
-                    placeholder="e.g., 1500"
-                    value={formData.numberOfWords || ""}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        numberOfWords: parseInt(e.target.value) || 0,
-                      })
-                    }
-                    data-testid="input-words"
-                  />
-                  <p className="text-xs text-slate-500">Required for Word documents</p>
-                </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                {formData.documentTypes.includes("Word") && (
+                  <div className="space-y-2">
+                    <Label htmlFor="words">Number of Words *</Label>
+                    <Input
+                      id="words"
+                      type="number"
+                      min="0"
+                      placeholder="e.g., 1500"
+                      value={formData.numberOfWords || ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          numberOfWords: parseInt(e.target.value) || 0,
+                        })
+                      }
+                      data-testid="input-words"
+                    />
+                    <p className="text-xs text-slate-500">Required for Word documents</p>
+                  </div>
+                )}
 
-                <div className="space-y-2">
-                  <Label htmlFor="pages">Number of Pages/Slides</Label>
-                  <Input
-                    id="pages"
-                    type="number"
-                    min="0"
-                    placeholder="0"
-                    value={formData.numberOfPages || ""}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        numberOfPages: parseInt(e.target.value) || 0,
-                      })
-                    }
-                    data-testid="input-pages"
-                  />
-                  <p className="text-xs text-slate-500">For PPT/slides</p>
-                </div>
+                {formData.documentTypes.includes("PPT") && (
+                  <div className="space-y-2">
+                    <Label htmlFor="slides">Number of Slides *</Label>
+                    <Input
+                      id="slides"
+                      type="number"
+                      min="0"
+                      placeholder="e.g., 15"
+                      value={formData.numberOfSlides || ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          numberOfSlides: parseInt(e.target.value) || 0,
+                        })
+                      }
+                      data-testid="input-slides"
+                    />
+                    <p className="text-xs text-slate-500">Required for PPT presentations</p>
+                  </div>
+                )}
+
+                {(formData.documentTypes.includes("Excel") || formData.documentTypes.includes("Miscellaneous")) && (
+                  <div className="space-y-2">
+                    <Label htmlFor="pages">Number of Pages</Label>
+                    <Input
+                      id="pages"
+                      type="number"
+                      min="0"
+                      placeholder="0"
+                      value={formData.numberOfPages || ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          numberOfPages: parseInt(e.target.value) || 0,
+                        })
+                      }
+                      data-testid="input-pages"
+                    />
+                    <p className="text-xs text-slate-500">For Excel/Other documents</p>
+                  </div>
+                )}
 
                 <div className="space-y-2">
                   <Label htmlFor="englishLevel">English Level</Label>
@@ -367,6 +463,92 @@ export default function PostProject() {
                   data-testid="textarea-description"
                 />
               </div>
+            </CardContent>
+          </Card>
+
+          {/* Pricing Preview */}
+          <Card className="bg-white mb-6 border-blue-200" data-testid="card-pricing-preview">
+            <CardHeader className="bg-blue-50 border-b border-blue-200">
+              <CardTitle className="flex items-center gap-2 text-blue-800">
+                <Calculator className="w-5 h-5" />
+                Estimated Price
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4">
+              {loadingPricing ? (
+                <div className="flex items-center gap-2 text-slate-500">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Calculating price...
+                </div>
+              ) : !pricingPreview ? (
+                <div className="flex items-center gap-2 text-slate-500">
+                  <Info className="w-4 h-4" />
+                  Select document type and enter word count/pages to see pricing
+                </div>
+              ) : !pricingPreview.hasPlan ? (
+                <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
+                  <p className="text-amber-800">{pricingPreview.message}</p>
+                </div>
+              ) : pricingPreview.pricing?.requiresAdminApproval ? (
+                <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
+                  <p className="text-amber-800 font-medium">Admin Approval Required</p>
+                  <p className="text-amber-700 text-sm mt-1">
+                    {pricingPreview.pricing.message}
+                  </p>
+                  {pricingPreview.pricing.breakdown && pricingPreview.pricing.breakdown.length > 0 && (
+                    <div className="mt-3 space-y-1">
+                      {pricingPreview.pricing.breakdown.map((item, idx) => (
+                        <div key={idx} className="flex justify-between text-sm">
+                          <span className="text-amber-700">{item.type}: {item.description}</span>
+                          <span className="text-amber-800">
+                            {item.amount !== null ? `AED ${item.amount}` : "Pending approval"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2">
+                    <Badge variant="secondary" className="bg-blue-100 text-blue-700">
+                      {pricingPreview.planName} Plan
+                    </Badge>
+                  </div>
+                  
+                  {pricingPreview.pricing?.breakdown && pricingPreview.pricing.breakdown.length > 0 && (
+                    <div className="bg-slate-50 rounded-lg p-4 space-y-2">
+                      {pricingPreview.pricing.breakdown.map((item, idx) => (
+                        <div key={idx} className="flex justify-between text-sm">
+                          <span className="text-slate-600">{item.type}: {item.description}</span>
+                          <span className="font-medium text-slate-800">
+                            {item.amount !== null ? `AED ${item.amount}` : "TBD"}
+                          </span>
+                        </div>
+                      ))}
+                      <div className="border-t border-slate-200 pt-2 mt-2">
+                        <div className="flex justify-between text-sm">
+                          <span className="text-slate-600">Subtotal</span>
+                          <span className="font-medium text-slate-800">AED {pricingPreview.pricing.subtotal}</span>
+                        </div>
+                        {pricingPreview.pricing.discountAmount && pricingPreview.pricing.discountAmount > 0 && (
+                          <div className="flex justify-between text-sm text-green-600">
+                            <span>Discount</span>
+                            <span>-AED {pricingPreview.pricing.discountAmount}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  
+                  <div className="flex justify-between items-center bg-blue-50 rounded-lg p-4 border border-blue-200">
+                    <span className="text-lg font-medium text-blue-800">Estimated Total</span>
+                    <span className="text-2xl font-bold text-blue-700" data-testid="text-estimated-total">
+                      AED {pricingPreview.pricing?.total || 0}
+                    </span>
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
 
