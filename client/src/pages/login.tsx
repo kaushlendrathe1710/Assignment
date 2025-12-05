@@ -123,13 +123,13 @@ export default function Login() {
           toast.success("Registration complete! Your tutor application is pending admin approval.");
           setLocation("/tutor");
         } else if (data.isAdmin) {
-          toast.success("Registration complete! Welcome to ResuMake.");
+          toast.success("Registration complete! Welcome to AssignPro.");
           setLocation("/admin");
         } else if (data.isTutor) {
-          toast.success("Registration complete! Welcome to ResuMake.");
+          toast.success("Registration complete! Welcome to AssignPro.");
           setLocation("/tutor");
         } else {
-          toast.success("Registration complete! Welcome to ResuMake.");
+          toast.success("Registration complete! Welcome to AssignPro.");
           setLocation("/dashboard");
         }
       } else {
@@ -147,12 +147,12 @@ export default function Login() {
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           <div className="inline-flex items-center gap-2 mb-4">
-            <div className="w-12 h-12 bg-primary rounded-xl flex items-center justify-center text-white font-bold text-2xl shadow-lg shadow-primary/20">
-              R
+            <div className="w-12 h-12 bg-gradient-to-br from-violet-600 to-indigo-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-violet-500/30">
+              <GraduationCap className="w-6 h-6" />
             </div>
-            <span className="text-3xl font-bold tracking-tight text-slate-900">ResuMake</span>
+            <span className="text-3xl font-bold tracking-tight bg-gradient-to-r from-violet-700 to-indigo-600 bg-clip-text text-transparent">AssignPro</span>
           </div>
-          <p className="text-slate-600">Create professional resumes in minutes</p>
+          <p className="text-slate-600">Your Academic Success Partner</p>
         </div>
 
         <Card className="shadow-xl border-slate-200">

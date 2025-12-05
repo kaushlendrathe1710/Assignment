@@ -289,7 +289,9 @@ export async function registerRoutes(
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors[0].message });
       }
-      res.status(500).json({ error: "Failed to complete registration" });
+      // Show detailed error message for debugging
+      const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
+      res.status(500).json({ error: `Registration failed: ${errorMessage}` });
     }
   });
 
