@@ -147,15 +147,20 @@ export const projects = pgTable("projects", {
   subject: text("subject").notNull(), // General academic writing, Case study, etc.
   documentType: text("document_type").notNull(), // JSON array: ["Word", "PPT", "Excel", "Miscellaneous"]
   numberOfPages: integer("number_of_pages").default(0).notNull(),
+  numberOfSlides: integer("number_of_slides").default(0), // For PPT documents
   englishLevel: text("english_level").default("Basic").notNull(), // Basic, Intermediate, Advanced
   referencingStyle: text("referencing_style").default("APA").notNull(), // APA, MLA, Harvard, Chicago
   deadline: timestamp("deadline").notNull(),
   description: text("description"),
   additionalNotes: text("additional_notes"),
   status: text("status").default("Un-Paid").notNull(), // Un-Paid, Paid, In-Progress, Completed
-  assignmentStatus: text("assignment_status").default("Pending").notNull(), // Pending, In-Progress, Completed
+  assignmentStatus: text("assignment_status").default("Pending").notNull(), // Pending, In-Progress, Completed, Accepted, Change Order
   tutorPayment: integer("tutor_payment").default(0),
   sPayment: integer("s_payment").default(0),
+  quotedAmount: integer("quoted_amount"), // Auto-calculated price from plan
+  quoteStatus: text("quote_status").default("auto"), // auto, manual, pending_admin
+  studentPlanId: varchar("student_plan_id"), // Plan used for pricing (no FK to avoid circular reference)
+  discountApplied: integer("discount_applied").default(0), // Discount amount applied
   feedbackReview: text("feedback_review"),
   assignedTo: varchar("assigned_to").references(() => users.id),
   assignedCoAdmin: varchar("assigned_co_admin").references(() => users.id),
@@ -251,3 +256,107 @@ export const insertSolutionFileSchema = createInsertSchema(solutionFiles).omit({
 
 export type InsertSolutionFile = z.infer<typeof insertSolutionFileSchema>;
 export type SolutionFile = typeof solutionFiles.$inferSelect;
+
+// Student Plans table - subscription plans for students with project pricing
+export const studentPlans = pgTable("student_plans", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(), // Basic, Standard, Premium
+  description: text("description"),
+  basePrice: integer("base_price").notNull(), // Plan price in AED (500, 1000, 2000)
+  currency: text("currency").default("AED").notNull(),
+  validityDays: integer("validity_days").default(30).notNull(), // Plan validity in days
+  isActive: boolean("is_active").default(true).notNull(),
+  sortOrder: integer("sort_order").default(0).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertStudentPlanSchema = createInsertSchema(studentPlans).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertStudentPlan = z.infer<typeof insertStudentPlanSchema>;
+export type StudentPlan = typeof studentPlans.$inferSelect;
+
+// Plan Pricing Rates table - pricing per document type for each plan
+export const planPricingRates = pgTable("plan_pricing_rates", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  planId: varchar("plan_id").references(() => studentPlans.id).notNull(),
+  documentType: text("document_type").notNull(), // report, ppt, excel, miscellaneous
+  unit: text("unit").notNull(), // page, slide, item
+  ratePerUnit: integer("rate_per_unit"), // Rate in AED per unit (null = discuss with admin)
+  requiresAdminApproval: boolean("requires_admin_approval").default(false).notNull(), // If true, admin must set price
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertPlanPricingRateSchema = createInsertSchema(planPricingRates).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertPlanPricingRate = z.infer<typeof insertPlanPricingRateSchema>;
+export type PlanPricingRate = typeof planPricingRates.$inferSelect;
+
+// Plan Discounts table - discounts that can be applied to plans or projects
+export const planDiscounts = pgTable("plan_discounts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  planId: varchar("plan_id").references(() => studentPlans.id), // null = applies to all plans
+  name: text("name").notNull(), // Discount name/description
+  discountType: text("discount_type").notNull(), // percentage, fixed
+  discountValue: integer("discount_value").notNull(), // Percentage (0-100) or fixed amount in AED
+  appliesTo: text("applies_to").default("all").notNull(), // all, report, ppt, excel, miscellaneous
+  isActive: boolean("is_active").default(true).notNull(),
+  validFrom: timestamp("valid_from"),
+  validUntil: timestamp("valid_until"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertPlanDiscountSchema = createInsertSchema(planDiscounts).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertPlanDiscount = z.infer<typeof insertPlanDiscountSchema>;
+export type PlanDiscount = typeof planDiscounts.$inferSelect;
+
+// Student Plan Subscriptions table - tracks which plan a student is on
+export const studentPlanSubscriptions = pgTable("student_plan_subscriptions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").references(() => users.id).notNull(),
+  planId: varchar("plan_id").references(() => studentPlans.id).notNull(),
+  startDate: timestamp("start_date").defaultNow().notNull(),
+  endDate: timestamp("end_date").notNull(),
+  isActive: boolean("is_active").default(true).notNull(),
+  paymentReference: text("payment_reference"), // Payment tracking
+  paymentStatus: text("payment_status").default("pending").notNull(), // pending, paid, failed
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertStudentPlanSubscriptionSchema = createInsertSchema(studentPlanSubscriptions).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertStudentPlanSubscription = z.infer<typeof insertStudentPlanSubscriptionSchema>;
+export type StudentPlanSubscription = typeof studentPlanSubscriptions.$inferSelect;
+
+// Project Price Overrides table - manual pricing overrides for specific projects
+export const projectPriceOverrides = pgTable("project_price_overrides", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  projectId: varchar("project_id").references(() => projects.id).notNull(),
+  documentType: text("document_type"), // null = applies to whole project
+  overrideAmount: integer("override_amount").notNull(), // Override price in AED
+  reason: text("reason"), // Reason for override
+  createdBy: varchar("created_by").references(() => users.id).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertProjectPriceOverrideSchema = createInsertSchema(projectPriceOverrides).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertProjectPriceOverride = z.infer<typeof insertProjectPriceOverrideSchema>;
+export type ProjectPriceOverride = typeof projectPriceOverrides.$inferSelect;
