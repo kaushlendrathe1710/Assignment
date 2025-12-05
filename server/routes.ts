@@ -1151,6 +1151,9 @@ export async function registerRoutes(
 
       // Calculate pricing based on student's active plan subscription
       const studentPlanSub = await storage.getActiveStudentPlanSubscription(req.session.userId);
+      let walletCharged = false;
+      let insufficientFunds = false;
+      
       if (studentPlanSub) {
         const pricing = await storage.calculateProjectPrice(project.id, studentPlanSub.planId);
         
@@ -1178,9 +1181,45 @@ export async function registerRoutes(
           studentPlanId: studentPlanSub.planId,
           discountApplied: discountAmount,
         });
+
+        // Auto-charge wallet for auto-priced projects
+        if (quoteStatus === 'auto' && finalAmount > 0) {
+          const wallet = await storage.getWallet(req.session.userId);
+          
+          if (wallet && wallet.balance >= finalAmount) {
+            // Charge the wallet
+            await storage.chargeWallet(
+              req.session.userId,
+              finalAmount,
+              project.id,
+              `Project: ${project.title}`
+            );
+            walletCharged = true;
+            
+            // Update project payment status
+            project = await storage.updateProject(project.id, {
+              paymentStatus: 'paid'
+            });
+          } else {
+            insufficientFunds = true;
+            // Update project payment status to pending
+            project = await storage.updateProject(project.id, {
+              paymentStatus: 'pending'
+            });
+          }
+        }
       }
 
-      res.json({ project });
+      res.json({ 
+        project,
+        walletCharged,
+        insufficientFunds,
+        message: insufficientFunds 
+          ? "Project created but wallet has insufficient funds. Please add funds to proceed."
+          : walletCharged 
+            ? "Project created and payment deducted from wallet."
+            : "Project created successfully."
+      });
     } catch (error) {
       console.error("Error creating project:", error);
       if (error instanceof z.ZodError) {

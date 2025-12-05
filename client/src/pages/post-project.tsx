@@ -14,7 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ArrowLeft, Loader2, FileUp, X, Send, Calculator, Info } from "lucide-react";
+import { ArrowLeft, Loader2, FileUp, X, Send, Calculator, Info, Wallet, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 
 const subjects = [
@@ -53,6 +53,8 @@ export default function PostProject() {
   const [, setLocation] = useLocation();
   const [loading, setLoading] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  const [loadingWallet, setLoadingWallet] = useState(true);
   const [pricingPreview, setPricingPreview] = useState<{
     hasPlan: boolean;
     planName?: string;
@@ -90,6 +92,24 @@ export default function PostProject() {
         : prev.documentTypes.filter((t) => t !== type),
     }));
   };
+
+  // Fetch wallet balance on mount
+  useEffect(() => {
+    const fetchWallet = async () => {
+      try {
+        const response = await fetch("/api/wallet");
+        if (response.ok) {
+          const data = await response.json();
+          setWalletBalance(data.wallet.balance);
+        }
+      } catch (error) {
+        console.error("Error fetching wallet:", error);
+      } finally {
+        setLoadingWallet(false);
+      }
+    };
+    fetchWallet();
+  }, []);
 
   useEffect(() => {
     const fetchPricingPreview = async () => {
@@ -221,14 +241,24 @@ export default function PostProject() {
         throw new Error(data.error || "Failed to create project");
       }
 
-      const { project } = await response.json();
+      const data = await response.json();
+      const { project, walletCharged, insufficientFunds, message } = data;
 
       // Upload files if any
       if (pendingFiles.length > 0) {
         await uploadFiles(project.id);
       }
 
-      toast.success("Project posted successfully!");
+      if (walletCharged) {
+        toast.success(message || "Project posted and payment deducted from wallet!");
+      } else if (insufficientFunds) {
+        toast.warning(message || "Project posted but wallet has insufficient funds. Please add funds.", {
+          duration: 5000
+        });
+      } else {
+        toast.success("Project posted successfully!");
+      }
+      
       setLocation("/dashboard?tab=projects");
     } catch (error) {
       console.error("Error creating project:", error);
@@ -546,6 +576,43 @@ export default function PostProject() {
                     <span className="text-2xl font-bold text-blue-700" data-testid="text-estimated-total">
                       AED {pricingPreview.pricing?.total || 0}
                     </span>
+                  </div>
+
+                  {/* Wallet Balance Check */}
+                  <div className="mt-4 p-4 rounded-lg border border-slate-200 bg-slate-50">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Wallet className="w-5 h-5 text-emerald-600" />
+                        <span className="font-medium text-slate-700">Wallet Balance</span>
+                      </div>
+                      {loadingWallet ? (
+                        <Loader2 className="w-4 h-4 animate-spin text-slate-400" />
+                      ) : (
+                        <span className={`font-bold ${walletBalance !== null && walletBalance >= (pricingPreview.pricing?.total || 0) ? 'text-emerald-600' : 'text-red-600'}`}>
+                          AED {walletBalance?.toFixed(2) || "0.00"}
+                        </span>
+                      )}
+                    </div>
+                    
+                    {!loadingWallet && walletBalance !== null && pricingPreview.pricing?.total && walletBalance < pricingPreview.pricing.total && (
+                      <div className="mt-3 p-3 bg-red-50 rounded-lg border border-red-200 flex items-start gap-2">
+                        <AlertCircle className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />
+                        <div>
+                          <p className="text-red-700 font-medium">Insufficient Wallet Balance</p>
+                          <p className="text-red-600 text-sm mt-1">
+                            You need AED {(pricingPreview.pricing.total - walletBalance).toFixed(2)} more to submit this project. 
+                            Please add funds to your wallet or contact admin.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                    
+                    {!loadingWallet && walletBalance !== null && pricingPreview.pricing?.total && walletBalance >= pricingPreview.pricing.total && (
+                      <p className="mt-2 text-emerald-600 text-sm flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full"></span>
+                        Amount will be deducted from your wallet upon submission
+                      </p>
+                    )}
                   </div>
                 </div>
               )}

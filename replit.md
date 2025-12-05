@@ -81,6 +81,15 @@ Preferred communication style: Simple, everyday language.
 - **plan_discounts**: Percentage or fixed discounts applicable to student plans
 - **student_plan_subscriptions**: Links students to their active pricing plans
 - **project_price_overrides**: Admin-set manual pricing for specific projects
+- **wallets**: Student wallet balances with totalDeposited and totalSpent tracking (amounts in whole AED)
+- **wallet_transactions**: Immutable transaction ledger with types (deposit, charge, refund, admin_adjust), signed amounts, and balanceAfter snapshots
+
+**Wallet System:**
+- All monetary amounts stored as integers in whole AED (not cents)
+- Immutable transaction ledger for complete audit trail
+- Auto-charging on project submission when pricing is auto-approved
+- Admin can adjust balances (add/deduct) with descriptions
+- Insufficient funds check prevents project payment but allows creation with pending status
 
 **Schema Design Principles:**
 - UUID-based primary keys using PostgreSQL's gen_random_uuid()
