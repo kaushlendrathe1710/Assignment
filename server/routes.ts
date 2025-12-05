@@ -2188,6 +2188,488 @@ export async function registerRoutes(
     }
   });
 
+  // ============= STUDENT PLAN MANAGEMENT ROUTES =============
+
+  // Get all student plans (admin)
+  app.get("/api/admin/student-plans", requireAdmin, async (req, res) => {
+    try {
+      const plans = await storage.getAllStudentPlans();
+      
+      // Get pricing rates for each plan
+      const plansWithRates = await Promise.all(
+        plans.map(async (plan) => {
+          const rates = await storage.getPlanPricingRates(plan.id);
+          const discounts = await storage.getPlanDiscounts(plan.id);
+          return { ...plan, rates, discounts };
+        })
+      );
+      
+      res.json({ plans: plansWithRates });
+    } catch (error) {
+      console.error("Error fetching student plans:", error);
+      res.status(500).json({ error: "Failed to fetch student plans" });
+    }
+  });
+
+  // Get active student plans (public for students)
+  app.get("/api/student-plans", async (req, res) => {
+    try {
+      const plans = await storage.getActiveStudentPlans();
+      
+      // Get pricing rates for each plan
+      const plansWithRates = await Promise.all(
+        plans.map(async (plan) => {
+          const rates = await storage.getPlanPricingRates(plan.id);
+          return { ...plan, rates };
+        })
+      );
+      
+      res.json({ plans: plansWithRates });
+    } catch (error) {
+      console.error("Error fetching student plans:", error);
+      res.status(500).json({ error: "Failed to fetch student plans" });
+    }
+  });
+
+  // Get a specific student plan
+  app.get("/api/admin/student-plans/:id", requireAdmin, async (req, res) => {
+    try {
+      const plan = await storage.getStudentPlan(req.params.id);
+      if (!plan) {
+        return res.status(404).json({ error: "Plan not found" });
+      }
+      
+      const rates = await storage.getPlanPricingRates(plan.id);
+      const discounts = await storage.getPlanDiscounts(plan.id);
+      
+      res.json({ plan: { ...plan, rates, discounts } });
+    } catch (error) {
+      console.error("Error fetching student plan:", error);
+      res.status(500).json({ error: "Failed to fetch student plan" });
+    }
+  });
+
+  // Create a new student plan (super admin only)
+  app.post("/api/admin/student-plans", requireSuperAdmin, async (req, res) => {
+    try {
+      const planSchema = z.object({
+        name: z.string().min(1),
+        description: z.string().optional(),
+        basePrice: z.number().min(0),
+        currency: z.string().default("AED"),
+        validityDays: z.number().min(1).default(30),
+        isActive: z.boolean().default(true),
+        sortOrder: z.number().default(0),
+        rates: z.array(z.object({
+          documentType: z.string(),
+          unit: z.string(),
+          ratePerUnit: z.number().nullable(),
+          requiresAdminApproval: z.boolean().default(false)
+        })).optional()
+      });
+
+      const data = planSchema.parse(req.body);
+      const { rates, ...planData } = data;
+
+      const plan = await storage.createStudentPlan(planData);
+
+      // Create pricing rates if provided
+      if (rates && rates.length > 0) {
+        await Promise.all(
+          rates.map(rate => 
+            storage.createPlanPricingRate({ ...rate, planId: plan.id })
+          )
+        );
+      }
+
+      const planRates = await storage.getPlanPricingRates(plan.id);
+      res.json({ plan: { ...plan, rates: planRates } });
+    } catch (error) {
+      console.error("Error creating student plan:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: "Failed to create student plan" });
+    }
+  });
+
+  // Update a student plan (super admin only)
+  app.patch("/api/admin/student-plans/:id", requireSuperAdmin, async (req, res) => {
+    try {
+      const planSchema = z.object({
+        name: z.string().min(1).optional(),
+        description: z.string().optional(),
+        basePrice: z.number().min(0).optional(),
+        currency: z.string().optional(),
+        validityDays: z.number().min(1).optional(),
+        isActive: z.boolean().optional(),
+        sortOrder: z.number().optional()
+      });
+
+      const data = planSchema.parse(req.body);
+      const plan = await storage.updateStudentPlan(req.params.id, data);
+      
+      const rates = await storage.getPlanPricingRates(plan.id);
+      const discounts = await storage.getPlanDiscounts(plan.id);
+      
+      res.json({ plan: { ...plan, rates, discounts } });
+    } catch (error) {
+      console.error("Error updating student plan:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: "Failed to update student plan" });
+    }
+  });
+
+  // Delete a student plan (super admin only)
+  app.delete("/api/admin/student-plans/:id", requireSuperAdmin, async (req, res) => {
+    try {
+      await storage.deleteStudentPlan(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error deleting student plan:", error);
+      res.status(500).json({ error: "Failed to delete student plan" });
+    }
+  });
+
+  // ============= PRICING RATE ROUTES =============
+
+  // Get pricing rates for a plan
+  app.get("/api/admin/student-plans/:planId/rates", requireAdmin, async (req, res) => {
+    try {
+      const rates = await storage.getPlanPricingRates(req.params.planId);
+      res.json({ rates });
+    } catch (error) {
+      console.error("Error fetching pricing rates:", error);
+      res.status(500).json({ error: "Failed to fetch pricing rates" });
+    }
+  });
+
+  // Create a pricing rate
+  app.post("/api/admin/student-plans/:planId/rates", requireSuperAdmin, async (req, res) => {
+    try {
+      const rateSchema = z.object({
+        documentType: z.string().min(1),
+        unit: z.string().min(1),
+        ratePerUnit: z.number().nullable(),
+        requiresAdminApproval: z.boolean().default(false)
+      });
+
+      const data = rateSchema.parse(req.body);
+      const rate = await storage.createPlanPricingRate({ ...data, planId: req.params.planId });
+      res.json({ rate });
+    } catch (error) {
+      console.error("Error creating pricing rate:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: "Failed to create pricing rate" });
+    }
+  });
+
+  // Update a pricing rate
+  app.patch("/api/admin/pricing-rates/:id", requireSuperAdmin, async (req, res) => {
+    try {
+      const rateSchema = z.object({
+        documentType: z.string().min(1).optional(),
+        unit: z.string().min(1).optional(),
+        ratePerUnit: z.number().nullable().optional(),
+        requiresAdminApproval: z.boolean().optional()
+      });
+
+      const data = rateSchema.parse(req.body);
+      const rate = await storage.updatePlanPricingRate(req.params.id, data);
+      res.json({ rate });
+    } catch (error) {
+      console.error("Error updating pricing rate:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: "Failed to update pricing rate" });
+    }
+  });
+
+  // Delete a pricing rate
+  app.delete("/api/admin/pricing-rates/:id", requireSuperAdmin, async (req, res) => {
+    try {
+      await storage.deletePlanPricingRate(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error deleting pricing rate:", error);
+      res.status(500).json({ error: "Failed to delete pricing rate" });
+    }
+  });
+
+  // ============= DISCOUNT ROUTES =============
+
+  // Get all discounts
+  app.get("/api/admin/discounts", requireAdmin, async (req, res) => {
+    try {
+      const discounts = await storage.getAllPlanDiscounts();
+      res.json({ discounts });
+    } catch (error) {
+      console.error("Error fetching discounts:", error);
+      res.status(500).json({ error: "Failed to fetch discounts" });
+    }
+  });
+
+  // Create a discount
+  app.post("/api/admin/discounts", requireSuperAdmin, async (req, res) => {
+    try {
+      const discountSchema = z.object({
+        planId: z.string().nullable().optional(),
+        name: z.string().min(1),
+        discountType: z.enum(["percentage", "fixed"]),
+        discountValue: z.number().min(0),
+        appliesTo: z.string().default("all"),
+        isActive: z.boolean().default(true),
+        validFrom: z.string().nullable().optional(),
+        validUntil: z.string().nullable().optional()
+      });
+
+      const data = discountSchema.parse(req.body);
+      const discount = await storage.createPlanDiscount({
+        ...data,
+        validFrom: data.validFrom ? new Date(data.validFrom) : null,
+        validUntil: data.validUntil ? new Date(data.validUntil) : null
+      });
+      res.json({ discount });
+    } catch (error) {
+      console.error("Error creating discount:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: "Failed to create discount" });
+    }
+  });
+
+  // Update a discount
+  app.patch("/api/admin/discounts/:id", requireSuperAdmin, async (req, res) => {
+    try {
+      const discountSchema = z.object({
+        planId: z.string().nullable().optional(),
+        name: z.string().min(1).optional(),
+        discountType: z.enum(["percentage", "fixed"]).optional(),
+        discountValue: z.number().min(0).optional(),
+        appliesTo: z.string().optional(),
+        isActive: z.boolean().optional(),
+        validFrom: z.string().nullable().optional(),
+        validUntil: z.string().nullable().optional()
+      });
+
+      const data = discountSchema.parse(req.body);
+      const discount = await storage.updatePlanDiscount(req.params.id, {
+        ...data,
+        validFrom: data.validFrom !== undefined ? (data.validFrom ? new Date(data.validFrom) : null) : undefined,
+        validUntil: data.validUntil !== undefined ? (data.validUntil ? new Date(data.validUntil) : null) : undefined
+      });
+      res.json({ discount });
+    } catch (error) {
+      console.error("Error updating discount:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: "Failed to update discount" });
+    }
+  });
+
+  // Delete a discount
+  app.delete("/api/admin/discounts/:id", requireSuperAdmin, async (req, res) => {
+    try {
+      await storage.deletePlanDiscount(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error deleting discount:", error);
+      res.status(500).json({ error: "Failed to delete discount" });
+    }
+  });
+
+  // ============= STUDENT PLAN SUBSCRIPTION ROUTES =============
+
+  // Get current user's plan subscription
+  app.get("/api/my-plan-subscription", async (req, res) => {
+    if (!req.session.userId) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    try {
+      const subscription = await storage.getActiveStudentPlanSubscription(req.session.userId);
+      res.json({ subscription });
+    } catch (error) {
+      console.error("Error fetching plan subscription:", error);
+      res.status(500).json({ error: "Failed to fetch plan subscription" });
+    }
+  });
+
+  // Subscribe to a plan
+  app.post("/api/subscribe-to-plan", async (req, res) => {
+    if (!req.session.userId) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    try {
+      const subscriptionSchema = z.object({
+        planId: z.string(),
+        paymentReference: z.string().optional()
+      });
+
+      const { planId, paymentReference } = subscriptionSchema.parse(req.body);
+
+      const plan = await storage.getStudentPlan(planId);
+      if (!plan) {
+        return res.status(404).json({ error: "Plan not found" });
+      }
+
+      if (!plan.isActive) {
+        return res.status(400).json({ error: "This plan is no longer available" });
+      }
+
+      const startDate = new Date();
+      const endDate = new Date();
+      endDate.setDate(endDate.getDate() + plan.validityDays);
+
+      const subscription = await storage.createStudentPlanSubscription({
+        userId: req.session.userId,
+        planId,
+        startDate,
+        endDate,
+        isActive: true,
+        paymentReference: paymentReference || null,
+        paymentStatus: "pending"
+      });
+
+      res.json({ subscription, plan });
+    } catch (error) {
+      console.error("Error subscribing to plan:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: "Failed to subscribe to plan" });
+    }
+  });
+
+  // Admin: Get all plan subscriptions
+  app.get("/api/admin/plan-subscriptions", requireAdmin, async (req, res) => {
+    try {
+      const subscriptions = await storage.getAllStudentPlanSubscriptions();
+      res.json({ subscriptions });
+    } catch (error) {
+      console.error("Error fetching plan subscriptions:", error);
+      res.status(500).json({ error: "Failed to fetch plan subscriptions" });
+    }
+  });
+
+  // Admin: Update subscription payment status
+  app.patch("/api/admin/plan-subscriptions/:id", requireAdmin, async (req, res) => {
+    try {
+      const updateSchema = z.object({
+        paymentStatus: z.enum(["pending", "completed", "failed"]).optional(),
+        isActive: z.boolean().optional()
+      });
+
+      const data = updateSchema.parse(req.body);
+      const subscription = await storage.updateStudentPlanSubscription(req.params.id, data);
+      res.json({ subscription });
+    } catch (error) {
+      console.error("Error updating plan subscription:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: "Failed to update plan subscription" });
+    }
+  });
+
+  // ============= PROJECT PRICE OVERRIDE ROUTES =============
+
+  // Admin: Get price overrides for a project
+  app.get("/api/admin/projects/:id/price-overrides", requireAdmin, async (req, res) => {
+    try {
+      const overrides = await storage.getProjectPriceOverrides(req.params.id);
+      res.json({ overrides });
+    } catch (error) {
+      console.error("Error fetching price overrides:", error);
+      res.status(500).json({ error: "Failed to fetch price overrides" });
+    }
+  });
+
+  // Admin: Create a price override
+  app.post("/api/admin/projects/:id/price-overrides", requireAdmin, async (req, res) => {
+    try {
+      const overrideSchema = z.object({
+        documentType: z.string().nullable().optional(),
+        overrideAmount: z.number().min(0),
+        reason: z.string().optional()
+      });
+
+      const data = overrideSchema.parse(req.body);
+      const override = await storage.createProjectPriceOverride({
+        projectId: req.params.id,
+        documentType: data.documentType || null,
+        overrideAmount: data.overrideAmount,
+        reason: data.reason || null,
+        createdBy: req.session.userId!
+      });
+
+      // Update project quote status
+      await storage.updateProject(req.params.id, { 
+        quoteStatus: "manual",
+        quotedAmount: data.overrideAmount
+      });
+
+      res.json({ override });
+    } catch (error) {
+      console.error("Error creating price override:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: "Failed to create price override" });
+    }
+  });
+
+  // Admin: Delete a price override
+  app.delete("/api/admin/price-overrides/:id", requireAdmin, async (req, res) => {
+    try {
+      await storage.deleteProjectPriceOverride(req.params.id);
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error deleting price override:", error);
+      res.status(500).json({ error: "Failed to delete price override" });
+    }
+  });
+
+  // Calculate project price
+  app.get("/api/projects/:id/calculate-price", async (req, res) => {
+    if (!req.session.userId) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    try {
+      const project = await storage.getProject(req.params.id);
+      if (!project) {
+        return res.status(404).json({ error: "Project not found" });
+      }
+
+      // Check if user has an active plan subscription
+      const subscription = await storage.getActiveStudentPlanSubscription(project.userId);
+      if (!subscription) {
+        return res.status(400).json({ 
+          error: "No active plan subscription",
+          requiresPlanSelection: true 
+        });
+      }
+
+      const pricing = await storage.calculateProjectPrice(req.params.id, subscription.planId);
+      res.json({ 
+        pricing,
+        plan: subscription.plan
+      });
+    } catch (error) {
+      console.error("Error calculating project price:", error);
+      res.status(500).json({ error: "Failed to calculate project price" });
+    }
+  });
+
   // Cleanup expired OTPs periodically (run every hour)
   setInterval(async () => {
     try {

@@ -1,14 +1,17 @@
 import { 
   users, otpCodes, resumes, subscriptionPlans, userSubscriptions, downloadHistory, projects, projectFiles, projectApplications,
-  solutionSubmissions, solutionFiles,
+  solutionSubmissions, solutionFiles, studentPlans, planPricingRates, planDiscounts, studentPlanSubscriptions, projectPriceOverrides,
   type User, type InsertUser, type OtpCode, type InsertOtpCode, type Resume, type InsertResume,
   type SubscriptionPlan, type InsertSubscriptionPlan, type UserSubscription, type InsertUserSubscription,
   type DownloadHistory, type InsertDownloadHistory, type Project, type InsertProject, type ProjectFile, type InsertProjectFile,
   type ProjectApplication, type InsertProjectApplication,
-  type SolutionSubmission, type InsertSolutionSubmission, type SolutionFile, type InsertSolutionFile
+  type SolutionSubmission, type InsertSolutionSubmission, type SolutionFile, type InsertSolutionFile,
+  type StudentPlan, type InsertStudentPlan, type PlanPricingRate, type InsertPlanPricingRate,
+  type PlanDiscount, type InsertPlanDiscount, type StudentPlanSubscription, type InsertStudentPlanSubscription,
+  type ProjectPriceOverride, type InsertProjectPriceOverride
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, gt, sql, desc } from "drizzle-orm";
+import { eq, and, gt, sql, desc, isNull } from "drizzle-orm";
 
 export interface IStorage {
   // User methods
@@ -126,6 +129,44 @@ export interface IStorage {
   
   // Get projects by status for tutors (Change Order projects)
   getChangeOrderProjectsForTutor(tutorId: string): Promise<Project[]>;
+
+  // Student Plan methods
+  getAllStudentPlans(): Promise<StudentPlan[]>;
+  getActiveStudentPlans(): Promise<StudentPlan[]>;
+  getStudentPlan(id: string): Promise<StudentPlan | undefined>;
+  createStudentPlan(plan: InsertStudentPlan): Promise<StudentPlan>;
+  updateStudentPlan(id: string, data: Partial<InsertStudentPlan>): Promise<StudentPlan>;
+  deleteStudentPlan(id: string): Promise<void>;
+
+  // Plan Pricing Rate methods
+  getPlanPricingRates(planId: string): Promise<PlanPricingRate[]>;
+  createPlanPricingRate(rate: InsertPlanPricingRate): Promise<PlanPricingRate>;
+  updatePlanPricingRate(id: string, data: Partial<InsertPlanPricingRate>): Promise<PlanPricingRate>;
+  deletePlanPricingRate(id: string): Promise<void>;
+  deletePlanPricingRates(planId: string): Promise<void>;
+
+  // Plan Discount methods
+  getAllPlanDiscounts(): Promise<PlanDiscount[]>;
+  getActivePlanDiscounts(): Promise<PlanDiscount[]>;
+  getPlanDiscounts(planId: string): Promise<PlanDiscount[]>;
+  createPlanDiscount(discount: InsertPlanDiscount): Promise<PlanDiscount>;
+  updatePlanDiscount(id: string, data: Partial<InsertPlanDiscount>): Promise<PlanDiscount>;
+  deletePlanDiscount(id: string): Promise<void>;
+
+  // Student Plan Subscription methods
+  getStudentPlanSubscription(userId: string): Promise<StudentPlanSubscription | undefined>;
+  getActiveStudentPlanSubscription(userId: string): Promise<(StudentPlanSubscription & { plan: StudentPlan }) | undefined>;
+  createStudentPlanSubscription(subscription: InsertStudentPlanSubscription): Promise<StudentPlanSubscription>;
+  updateStudentPlanSubscription(id: string, data: Partial<InsertStudentPlanSubscription>): Promise<StudentPlanSubscription>;
+  getAllStudentPlanSubscriptions(): Promise<StudentPlanSubscription[]>;
+
+  // Project Price Override methods
+  getProjectPriceOverrides(projectId: string): Promise<ProjectPriceOverride[]>;
+  createProjectPriceOverride(override: InsertProjectPriceOverride): Promise<ProjectPriceOverride>;
+  deleteProjectPriceOverride(id: string): Promise<void>;
+
+  // Pricing calculation
+  calculateProjectPrice(projectId: string, planId: string): Promise<{ total: number; breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean }[]; requiresAdminApproval: boolean }>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -916,6 +957,293 @@ export class DatabaseStorage implements IStorage {
         eq(projects.assignmentStatus, "Change Order")
       ))
       .orderBy(desc(projects.updatedAt));
+  }
+
+  // Student Plan methods
+  async getAllStudentPlans(): Promise<StudentPlan[]> {
+    return await db.select().from(studentPlans).orderBy(studentPlans.sortOrder);
+  }
+
+  async getActiveStudentPlans(): Promise<StudentPlan[]> {
+    return await db
+      .select()
+      .from(studentPlans)
+      .where(eq(studentPlans.isActive, true))
+      .orderBy(studentPlans.sortOrder);
+  }
+
+  async getStudentPlan(id: string): Promise<StudentPlan | undefined> {
+    const [plan] = await db.select().from(studentPlans).where(eq(studentPlans.id, id));
+    return plan || undefined;
+  }
+
+  async createStudentPlan(plan: InsertStudentPlan): Promise<StudentPlan> {
+    const [newPlan] = await db.insert(studentPlans).values(plan).returning();
+    return newPlan;
+  }
+
+  async updateStudentPlan(id: string, data: Partial<InsertStudentPlan>): Promise<StudentPlan> {
+    const [updated] = await db
+      .update(studentPlans)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(studentPlans.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deleteStudentPlan(id: string): Promise<void> {
+    // Delete related pricing rates and discounts first
+    await db.delete(planPricingRates).where(eq(planPricingRates.planId, id));
+    await db.delete(planDiscounts).where(eq(planDiscounts.planId, id));
+    await db.delete(studentPlans).where(eq(studentPlans.id, id));
+  }
+
+  // Plan Pricing Rate methods
+  async getPlanPricingRates(planId: string): Promise<PlanPricingRate[]> {
+    return await db
+      .select()
+      .from(planPricingRates)
+      .where(eq(planPricingRates.planId, planId));
+  }
+
+  async createPlanPricingRate(rate: InsertPlanPricingRate): Promise<PlanPricingRate> {
+    const [newRate] = await db.insert(planPricingRates).values(rate).returning();
+    return newRate;
+  }
+
+  async updatePlanPricingRate(id: string, data: Partial<InsertPlanPricingRate>): Promise<PlanPricingRate> {
+    const [updated] = await db
+      .update(planPricingRates)
+      .set(data)
+      .where(eq(planPricingRates.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deletePlanPricingRate(id: string): Promise<void> {
+    await db.delete(planPricingRates).where(eq(planPricingRates.id, id));
+  }
+
+  async deletePlanPricingRates(planId: string): Promise<void> {
+    await db.delete(planPricingRates).where(eq(planPricingRates.planId, planId));
+  }
+
+  // Plan Discount methods
+  async getAllPlanDiscounts(): Promise<PlanDiscount[]> {
+    return await db.select().from(planDiscounts).orderBy(desc(planDiscounts.createdAt));
+  }
+
+  async getActivePlanDiscounts(): Promise<PlanDiscount[]> {
+    const now = new Date();
+    return await db
+      .select()
+      .from(planDiscounts)
+      .where(and(
+        eq(planDiscounts.isActive, true),
+        sql`(${planDiscounts.validFrom} IS NULL OR ${planDiscounts.validFrom} <= ${now})`,
+        sql`(${planDiscounts.validUntil} IS NULL OR ${planDiscounts.validUntil} >= ${now})`
+      ));
+  }
+
+  async getPlanDiscounts(planId: string): Promise<PlanDiscount[]> {
+    return await db
+      .select()
+      .from(planDiscounts)
+      .where(eq(planDiscounts.planId, planId));
+  }
+
+  async createPlanDiscount(discount: InsertPlanDiscount): Promise<PlanDiscount> {
+    const [newDiscount] = await db.insert(planDiscounts).values(discount).returning();
+    return newDiscount;
+  }
+
+  async updatePlanDiscount(id: string, data: Partial<InsertPlanDiscount>): Promise<PlanDiscount> {
+    const [updated] = await db
+      .update(planDiscounts)
+      .set(data)
+      .where(eq(planDiscounts.id, id))
+      .returning();
+    return updated;
+  }
+
+  async deletePlanDiscount(id: string): Promise<void> {
+    await db.delete(planDiscounts).where(eq(planDiscounts.id, id));
+  }
+
+  // Student Plan Subscription methods
+  async getStudentPlanSubscription(userId: string): Promise<StudentPlanSubscription | undefined> {
+    const [subscription] = await db
+      .select()
+      .from(studentPlanSubscriptions)
+      .where(and(
+        eq(studentPlanSubscriptions.userId, userId),
+        eq(studentPlanSubscriptions.isActive, true)
+      ));
+    return subscription || undefined;
+  }
+
+  async getActiveStudentPlanSubscription(userId: string): Promise<(StudentPlanSubscription & { plan: StudentPlan }) | undefined> {
+    const now = new Date();
+    const [result] = await db
+      .select({
+        id: studentPlanSubscriptions.id,
+        userId: studentPlanSubscriptions.userId,
+        planId: studentPlanSubscriptions.planId,
+        startDate: studentPlanSubscriptions.startDate,
+        endDate: studentPlanSubscriptions.endDate,
+        isActive: studentPlanSubscriptions.isActive,
+        paymentReference: studentPlanSubscriptions.paymentReference,
+        paymentStatus: studentPlanSubscriptions.paymentStatus,
+        createdAt: studentPlanSubscriptions.createdAt,
+        plan: studentPlans
+      })
+      .from(studentPlanSubscriptions)
+      .innerJoin(studentPlans, eq(studentPlanSubscriptions.planId, studentPlans.id))
+      .where(and(
+        eq(studentPlanSubscriptions.userId, userId),
+        eq(studentPlanSubscriptions.isActive, true),
+        gt(studentPlanSubscriptions.endDate, now)
+      ))
+      .limit(1);
+    
+    if (!result) return undefined;
+    
+    return {
+      id: result.id,
+      userId: result.userId,
+      planId: result.planId,
+      startDate: result.startDate,
+      endDate: result.endDate,
+      isActive: result.isActive,
+      paymentReference: result.paymentReference,
+      paymentStatus: result.paymentStatus,
+      createdAt: result.createdAt,
+      plan: result.plan
+    };
+  }
+
+  async createStudentPlanSubscription(subscription: InsertStudentPlanSubscription): Promise<StudentPlanSubscription> {
+    // Deactivate any existing active subscriptions for this user
+    await db
+      .update(studentPlanSubscriptions)
+      .set({ isActive: false })
+      .where(and(
+        eq(studentPlanSubscriptions.userId, subscription.userId),
+        eq(studentPlanSubscriptions.isActive, true)
+      ));
+    
+    const [newSubscription] = await db.insert(studentPlanSubscriptions).values(subscription).returning();
+    return newSubscription;
+  }
+
+  async updateStudentPlanSubscription(id: string, data: Partial<InsertStudentPlanSubscription>): Promise<StudentPlanSubscription> {
+    const [updated] = await db
+      .update(studentPlanSubscriptions)
+      .set(data)
+      .where(eq(studentPlanSubscriptions.id, id))
+      .returning();
+    return updated;
+  }
+
+  async getAllStudentPlanSubscriptions(): Promise<StudentPlanSubscription[]> {
+    return await db.select().from(studentPlanSubscriptions).orderBy(desc(studentPlanSubscriptions.createdAt));
+  }
+
+  // Project Price Override methods
+  async getProjectPriceOverrides(projectId: string): Promise<ProjectPriceOverride[]> {
+    return await db
+      .select()
+      .from(projectPriceOverrides)
+      .where(eq(projectPriceOverrides.projectId, projectId));
+  }
+
+  async createProjectPriceOverride(override: InsertProjectPriceOverride): Promise<ProjectPriceOverride> {
+    const [newOverride] = await db.insert(projectPriceOverrides).values(override).returning();
+    return newOverride;
+  }
+
+  async deleteProjectPriceOverride(id: string): Promise<void> {
+    await db.delete(projectPriceOverrides).where(eq(projectPriceOverrides.id, id));
+  }
+
+  // Pricing calculation
+  async calculateProjectPrice(projectId: string, planId: string): Promise<{
+    total: number;
+    breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean }[];
+    requiresAdminApproval: boolean;
+  }> {
+    const project = await this.getProject(projectId);
+    if (!project) {
+      return { total: 0, breakdown: [], requiresAdminApproval: false };
+    }
+
+    const rates = await this.getPlanPricingRates(planId);
+    const overrides = await this.getProjectPriceOverrides(projectId);
+    
+    let total = 0;
+    let requiresAdminApproval = false;
+    const breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean }[] = [];
+
+    // Parse document types from project
+    let documentTypes: string[] = [];
+    try {
+      documentTypes = JSON.parse(project.documentType);
+    } catch {
+      documentTypes = [project.documentType];
+    }
+
+    for (const docType of documentTypes) {
+      const normalizedType = docType.toLowerCase().replace(/[^a-z]/g, '');
+      
+      // Find the matching rate
+      const rate = rates.find(r => {
+        const rateType = r.documentType.toLowerCase().replace(/[^a-z]/g, '');
+        return rateType === normalizedType || 
+               (normalizedType === 'word' && rateType === 'report') ||
+               (normalizedType === 'powerpoint' && rateType === 'ppt');
+      });
+
+      // Check for manual override
+      const override = overrides.find(o => o.documentType === docType);
+
+      let quantity = 0;
+      let rateValue: number | null = null;
+      let subtotal: number | null = null;
+      let needsApproval = false;
+
+      if (normalizedType === 'word' || normalizedType === 'report') {
+        quantity = project.numberOfPages || 0;
+      } else if (normalizedType === 'ppt' || normalizedType === 'powerpoint') {
+        quantity = project.numberOfSlides || 0;
+      } else {
+        quantity = 1; // For Excel and Miscellaneous
+      }
+
+      if (override) {
+        rateValue = override.overrideAmount;
+        subtotal = override.overrideAmount;
+        total += subtotal;
+      } else if (rate) {
+        if (rate.requiresAdminApproval || rate.ratePerUnit === null) {
+          needsApproval = true;
+          requiresAdminApproval = true;
+        } else {
+          rateValue = rate.ratePerUnit;
+          subtotal = quantity * rateValue;
+          total += subtotal;
+        }
+      }
+
+      breakdown.push({
+        documentType: docType,
+        quantity,
+        rate: rateValue,
+        subtotal,
+        requiresApproval: needsApproval
+      });
+    }
+
+    return { total, breakdown, requiresAdminApproval };
   }
 }
 

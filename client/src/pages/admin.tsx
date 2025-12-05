@@ -46,6 +46,391 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
+function StudentPlanForm({ 
+  plan, 
+  onSave, 
+  onCancel 
+}: { 
+  plan: StudentPlan | null; 
+  onSave: (plan: Partial<StudentPlan>) => void;
+  onCancel: () => void;
+}) {
+  const [formData, setFormData] = useState({
+    name: plan?.name || "",
+    description: plan?.description || "",
+    basePrice: plan?.basePrice || 0,
+    currency: plan?.currency || "AED",
+    validityDays: plan?.validityDays || 30,
+    isActive: plan?.isActive ?? true,
+    sortOrder: plan?.sortOrder || 0,
+  });
+
+  const handleSubmit = () => {
+    const data: Partial<StudentPlan> = {
+      ...formData,
+      id: plan?.id,
+    };
+    onSave(data);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div>
+          <Label className="text-slate-300 mb-2 block">Plan Name</Label>
+          <Input
+            value={formData.name}
+            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+            placeholder="e.g., Premium"
+            className="bg-slate-700 border-slate-600 text-white"
+            data-testid="input-student-plan-name"
+          />
+        </div>
+        <div>
+          <Label className="text-slate-300 mb-2 block">Base Price (AED)</Label>
+          <Input
+            type="number"
+            value={formData.basePrice}
+            onChange={(e) => setFormData({ ...formData, basePrice: parseInt(e.target.value) || 0 })}
+            className="bg-slate-700 border-slate-600 text-white"
+            data-testid="input-student-plan-price"
+          />
+        </div>
+        <div className="md:col-span-2">
+          <Label className="text-slate-300 mb-2 block">Description</Label>
+          <Input
+            value={formData.description}
+            onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+            placeholder="Plan description..."
+            className="bg-slate-700 border-slate-600 text-white"
+            data-testid="input-student-plan-desc"
+          />
+        </div>
+        <div>
+          <Label className="text-slate-300 mb-2 block">Validity (days)</Label>
+          <Input
+            type="number"
+            value={formData.validityDays}
+            onChange={(e) => setFormData({ ...formData, validityDays: parseInt(e.target.value) || 30 })}
+            className="bg-slate-700 border-slate-600 text-white"
+            data-testid="input-student-plan-validity"
+          />
+        </div>
+        <div>
+          <Label className="text-slate-300 mb-2 block">Sort Order</Label>
+          <Input
+            type="number"
+            value={formData.sortOrder}
+            onChange={(e) => setFormData({ ...formData, sortOrder: parseInt(e.target.value) || 0 })}
+            className="bg-slate-700 border-slate-600 text-white"
+            data-testid="input-student-plan-order"
+          />
+        </div>
+        <div className="flex items-center space-x-2">
+          <Switch
+            id="student-plan-active"
+            checked={formData.isActive}
+            onCheckedChange={(checked) => setFormData({ ...formData, isActive: checked })}
+          />
+          <Label htmlFor="student-plan-active" className="text-slate-300">Active</Label>
+        </div>
+      </div>
+      <div className="flex gap-2 justify-end mt-4">
+        <Button variant="outline" className="border-slate-600 text-slate-300" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button className="bg-emerald-600 hover:bg-emerald-700" onClick={handleSubmit}>
+          {plan ? "Update Plan" : "Create Plan"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function DiscountForm({ 
+  discount, 
+  plans,
+  onSave, 
+  onCancel 
+}: { 
+  discount: PlanDiscount | null;
+  plans: StudentPlan[];
+  onSave: (discount: Partial<PlanDiscount>) => void;
+  onCancel: () => void;
+}) {
+  const [formData, setFormData] = useState({
+    name: discount?.name || "",
+    planId: discount?.planId || "",
+    discountType: discount?.discountType || "percentage",
+    discountValue: discount?.discountValue || 0,
+    appliesTo: discount?.appliesTo || "all",
+    isActive: discount?.isActive ?? true,
+    validFrom: discount?.validFrom || "",
+    validUntil: discount?.validUntil || "",
+  });
+
+  const handleSubmit = () => {
+    const data: Partial<PlanDiscount> = {
+      ...formData,
+      id: discount?.id,
+      planId: formData.planId || null,
+      validFrom: formData.validFrom || null,
+      validUntil: formData.validUntil || null,
+    };
+    onSave(data);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div>
+          <Label className="text-slate-300 mb-2 block">Discount Name</Label>
+          <Input
+            value={formData.name}
+            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+            placeholder="e.g., Early Bird Discount"
+            className="bg-slate-700 border-slate-600 text-white"
+            data-testid="input-discount-name"
+          />
+        </div>
+        <div>
+          <Label className="text-slate-300 mb-2 block">Apply to Plan</Label>
+          <Select 
+            value={formData.planId || "all"} 
+            onValueChange={(v) => setFormData({ ...formData, planId: v === "all" ? "" : v })}
+          >
+            <SelectTrigger className="bg-slate-700 border-slate-600 text-white">
+              <SelectValue placeholder="Select plan" />
+            </SelectTrigger>
+            <SelectContent className="bg-slate-700 border-slate-600">
+              <SelectItem value="all" className="text-white">All Plans</SelectItem>
+              {plans.map((p) => (
+                <SelectItem key={p.id} value={p.id} className="text-white">{p.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div>
+          <Label className="text-slate-300 mb-2 block">Discount Type</Label>
+          <Select 
+            value={formData.discountType} 
+            onValueChange={(v) => setFormData({ ...formData, discountType: v })}
+          >
+            <SelectTrigger className="bg-slate-700 border-slate-600 text-white">
+              <SelectValue placeholder="Select type" />
+            </SelectTrigger>
+            <SelectContent className="bg-slate-700 border-slate-600">
+              <SelectItem value="percentage" className="text-white">Percentage (%)</SelectItem>
+              <SelectItem value="fixed" className="text-white">Fixed Amount (AED)</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div>
+          <Label className="text-slate-300 mb-2 block">
+            Discount Value {formData.discountType === "percentage" ? "(%)" : "(AED)"}
+          </Label>
+          <Input
+            type="number"
+            value={formData.discountValue}
+            onChange={(e) => setFormData({ ...formData, discountValue: parseInt(e.target.value) || 0 })}
+            className="bg-slate-700 border-slate-600 text-white"
+            data-testid="input-discount-value"
+          />
+        </div>
+        <div className="flex items-center space-x-2">
+          <Switch
+            id="discount-active"
+            checked={formData.isActive}
+            onCheckedChange={(checked) => setFormData({ ...formData, isActive: checked })}
+          />
+          <Label htmlFor="discount-active" className="text-slate-300">Active</Label>
+        </div>
+      </div>
+      <div className="flex gap-2 justify-end mt-4">
+        <Button variant="outline" className="border-slate-600 text-slate-300" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button className="bg-purple-600 hover:bg-purple-700" onClick={handleSubmit}>
+          {discount ? "Update Discount" : "Create Discount"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function PricingRateEditor({ 
+  planId, 
+  rates,
+  onSave, 
+  onDelete 
+}: { 
+  planId: string;
+  rates: PlanPricingRate[];
+  onSave: (rate: Partial<PlanPricingRate>) => void;
+  onDelete: (rateId: string) => void;
+}) {
+  const [showForm, setShowForm] = useState(false);
+  const [editingRate, setEditingRate] = useState<PlanPricingRate | null>(null);
+  const [formData, setFormData] = useState({
+    documentType: "",
+    unit: "page",
+    ratePerUnit: 0 as number | null,
+    requiresAdminApproval: false,
+  });
+
+  const handleOpenForm = (rate?: PlanPricingRate) => {
+    if (rate) {
+      setEditingRate(rate);
+      setFormData({
+        documentType: rate.documentType,
+        unit: rate.unit,
+        ratePerUnit: rate.ratePerUnit,
+        requiresAdminApproval: rate.requiresAdminApproval,
+      });
+    } else {
+      setEditingRate(null);
+      setFormData({
+        documentType: "",
+        unit: "page",
+        ratePerUnit: 0,
+        requiresAdminApproval: false,
+      });
+    }
+    setShowForm(true);
+  };
+
+  const handleSave = () => {
+    onSave({
+      id: editingRate?.id,
+      ...formData,
+    });
+    setShowForm(false);
+    setEditingRate(null);
+  };
+
+  return (
+    <div>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button size="sm" variant="outline" className="border-slate-600 text-slate-300">
+            <MoreVertical className="w-4 h-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent className="bg-slate-700 border-slate-600">
+          <DropdownMenuItem 
+            className="text-white cursor-pointer"
+            onClick={() => handleOpenForm()}
+          >
+            <Plus className="w-4 h-4 mr-2" /> Add Rate
+          </DropdownMenuItem>
+          {rates.map((rate) => (
+            <DropdownMenuItem 
+              key={rate.id}
+              className="text-white cursor-pointer"
+              onClick={() => handleOpenForm(rate)}
+            >
+              <Edit className="w-4 h-4 mr-2" /> Edit {rate.documentType}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <Dialog open={showForm} onOpenChange={setShowForm}>
+        <DialogContent className="bg-slate-800 border-slate-700">
+          <DialogHeader>
+            <DialogTitle className="text-white">
+              {editingRate ? "Edit Pricing Rate" : "Add Pricing Rate"}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <Label className="text-slate-300 mb-2 block">Document Type</Label>
+              <Select 
+                value={formData.documentType} 
+                onValueChange={(v) => setFormData({ ...formData, documentType: v })}
+              >
+                <SelectTrigger className="bg-slate-700 border-slate-600 text-white">
+                  <SelectValue placeholder="Select type" />
+                </SelectTrigger>
+                <SelectContent className="bg-slate-700 border-slate-600">
+                  <SelectItem value="report" className="text-white">Report/Word</SelectItem>
+                  <SelectItem value="ppt" className="text-white">PowerPoint</SelectItem>
+                  <SelectItem value="excel" className="text-white">Excel</SelectItem>
+                  <SelectItem value="miscellaneous" className="text-white">Miscellaneous</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-slate-300 mb-2 block">Unit</Label>
+              <Select 
+                value={formData.unit} 
+                onValueChange={(v) => setFormData({ ...formData, unit: v })}
+              >
+                <SelectTrigger className="bg-slate-700 border-slate-600 text-white">
+                  <SelectValue placeholder="Select unit" />
+                </SelectTrigger>
+                <SelectContent className="bg-slate-700 border-slate-600">
+                  <SelectItem value="page" className="text-white">Per Page</SelectItem>
+                  <SelectItem value="slide" className="text-white">Per Slide</SelectItem>
+                  <SelectItem value="item" className="text-white">Per Item</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-center space-x-2">
+              <Switch
+                id="requires-approval"
+                checked={formData.requiresAdminApproval}
+                onCheckedChange={(checked) => setFormData({ 
+                  ...formData, 
+                  requiresAdminApproval: checked,
+                  ratePerUnit: checked ? null : formData.ratePerUnit 
+                })}
+              />
+              <Label htmlFor="requires-approval" className="text-slate-300">
+                Requires Admin Quote (no fixed rate)
+              </Label>
+            </div>
+            {!formData.requiresAdminApproval && (
+              <div>
+                <Label className="text-slate-300 mb-2 block">Rate per Unit (AED)</Label>
+                <Input
+                  type="number"
+                  value={formData.ratePerUnit || 0}
+                  onChange={(e) => setFormData({ ...formData, ratePerUnit: parseInt(e.target.value) || 0 })}
+                  className="bg-slate-700 border-slate-600 text-white"
+                  data-testid="input-rate-value"
+                />
+              </div>
+            )}
+            <div className="flex gap-2 justify-between mt-4">
+              {editingRate && (
+                <Button 
+                  variant="outline" 
+                  className="border-red-500 text-red-400 hover:bg-red-500 hover:text-white"
+                  onClick={() => {
+                    onDelete(editingRate.id);
+                    setShowForm(false);
+                  }}
+                >
+                  Delete
+                </Button>
+              )}
+              <div className="flex gap-2 ml-auto">
+                <Button variant="outline" className="border-slate-600 text-slate-300" onClick={() => setShowForm(false)}>
+                  Cancel
+                </Button>
+                <Button className="bg-emerald-600 hover:bg-emerald-700" onClick={handleSave}>
+                  {editingRate ? "Update" : "Add"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
 function PlanForm({ 
   plan, 
   onSave, 
@@ -297,6 +682,44 @@ interface ProjectApplication {
   tutorApproved: boolean | null;
 }
 
+interface StudentPlan {
+  id: string;
+  name: string;
+  description: string | null;
+  basePrice: number;
+  currency: string;
+  validityDays: number;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+  rates?: PlanPricingRate[];
+  discounts?: PlanDiscount[];
+}
+
+interface PlanPricingRate {
+  id: string;
+  planId: string;
+  documentType: string;
+  unit: string;
+  ratePerUnit: number | null;
+  requiresAdminApproval: boolean;
+  createdAt: string;
+}
+
+interface PlanDiscount {
+  id: string;
+  planId: string | null;
+  name: string;
+  discountType: string;
+  discountValue: number;
+  appliesTo: string;
+  isActive: boolean;
+  validFrom: string | null;
+  validUntil: string | null;
+  createdAt: string;
+}
+
 export default function AdminDashboard() {
   const [_, setLocation] = useLocation();
   const [user, setUser] = useState<UserData | null>(null);
@@ -347,6 +770,13 @@ export default function AdminDashboard() {
   const [reviewingSubmission, setReviewingSubmission] = useState(false);
   const [rejectionReason, setRejectionReason] = useState("");
   const [adminNotes, setAdminNotes] = useState("");
+
+  const [studentPlans, setStudentPlans] = useState<StudentPlan[]>([]);
+  const [showStudentPlanForm, setShowStudentPlanForm] = useState(false);
+  const [editingStudentPlan, setEditingStudentPlan] = useState<StudentPlan | null>(null);
+  const [planDiscounts, setPlanDiscounts] = useState<PlanDiscount[]>([]);
+  const [showDiscountForm, setShowDiscountForm] = useState(false);
+  const [editingDiscount, setEditingDiscount] = useState<PlanDiscount | null>(null);
 
   const projectTabs = [
     "All", "New Assignment", "Approved", "Urgent", "Broadcasted", 
@@ -634,6 +1064,9 @@ export default function AdminDashboard() {
         fetchProjects();
       } else if (activeTab === "tutors") {
         fetchTutors();
+      } else if (activeTab === "student-plans") {
+        fetchStudentPlans();
+        fetchDiscounts();
       }
     }
   }, [activeTab, user]);
@@ -756,6 +1189,172 @@ export default function AdminDashboard() {
       }
     } catch (error) {
       console.error("Failed to fetch tutors:", error);
+    }
+  };
+
+  const fetchStudentPlans = async () => {
+    try {
+      const response = await fetch("/api/admin/student-plans");
+      if (response.ok) {
+        const data = await response.json();
+        setStudentPlans(data.plans || []);
+      }
+    } catch (error) {
+      console.error("Failed to fetch student plans:", error);
+    }
+  };
+
+  const fetchDiscounts = async () => {
+    try {
+      const response = await fetch("/api/admin/discounts");
+      if (response.ok) {
+        const data = await response.json();
+        setPlanDiscounts(data.discounts || []);
+      }
+    } catch (error) {
+      console.error("Failed to fetch discounts:", error);
+    }
+  };
+
+  const handleSaveStudentPlan = async (planData: Partial<StudentPlan>) => {
+    try {
+      const isEditing = !!planData.id;
+      const url = isEditing 
+        ? `/api/admin/student-plans/${planData.id}` 
+        : "/api/admin/student-plans";
+      const method = isEditing ? "PATCH" : "POST";
+      
+      const response = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(planData),
+      });
+      
+      if (response.ok) {
+        toast.success(isEditing ? "Plan updated successfully" : "Plan created successfully");
+        setShowStudentPlanForm(false);
+        setEditingStudentPlan(null);
+        fetchStudentPlans();
+      } else {
+        const data = await response.json();
+        toast.error(data.error || "Failed to save plan");
+      }
+    } catch {
+      toast.error("Failed to save plan");
+    }
+  };
+
+  const handleDeleteStudentPlan = async (planId: string) => {
+    if (!confirm("Are you sure you want to delete this plan? This will also delete all associated pricing rates.")) {
+      return;
+    }
+    
+    try {
+      const response = await fetch(`/api/admin/student-plans/${planId}`, {
+        method: "DELETE",
+      });
+      
+      if (response.ok) {
+        toast.success("Plan deleted successfully");
+        fetchStudentPlans();
+      } else {
+        const data = await response.json();
+        toast.error(data.error || "Failed to delete plan");
+      }
+    } catch {
+      toast.error("Failed to delete plan");
+    }
+  };
+
+  const handleSavePricingRate = async (planId: string, rateData: Partial<PlanPricingRate>) => {
+    try {
+      const isEditing = !!rateData.id;
+      const url = isEditing 
+        ? `/api/admin/pricing-rates/${rateData.id}` 
+        : `/api/admin/student-plans/${planId}/rates`;
+      const method = isEditing ? "PATCH" : "POST";
+      
+      const response = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(rateData),
+      });
+      
+      if (response.ok) {
+        toast.success(isEditing ? "Rate updated successfully" : "Rate created successfully");
+        fetchStudentPlans();
+      } else {
+        const data = await response.json();
+        toast.error(data.error || "Failed to save rate");
+      }
+    } catch {
+      toast.error("Failed to save rate");
+    }
+  };
+
+  const handleDeletePricingRate = async (rateId: string) => {
+    try {
+      const response = await fetch(`/api/admin/pricing-rates/${rateId}`, {
+        method: "DELETE",
+      });
+      
+      if (response.ok) {
+        toast.success("Rate deleted successfully");
+        fetchStudentPlans();
+      } else {
+        const data = await response.json();
+        toast.error(data.error || "Failed to delete rate");
+      }
+    } catch {
+      toast.error("Failed to delete rate");
+    }
+  };
+
+  const handleSaveDiscount = async (discountData: Partial<PlanDiscount>) => {
+    try {
+      const isEditing = !!discountData.id;
+      const url = isEditing 
+        ? `/api/admin/discounts/${discountData.id}` 
+        : "/api/admin/discounts";
+      const method = isEditing ? "PATCH" : "POST";
+      
+      const response = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(discountData),
+      });
+      
+      if (response.ok) {
+        toast.success(isEditing ? "Discount updated successfully" : "Discount created successfully");
+        setShowDiscountForm(false);
+        setEditingDiscount(null);
+        fetchDiscounts();
+        fetchStudentPlans();
+      } else {
+        const data = await response.json();
+        toast.error(data.error || "Failed to save discount");
+      }
+    } catch {
+      toast.error("Failed to save discount");
+    }
+  };
+
+  const handleDeleteDiscount = async (discountId: string) => {
+    try {
+      const response = await fetch(`/api/admin/discounts/${discountId}`, {
+        method: "DELETE",
+      });
+      
+      if (response.ok) {
+        toast.success("Discount deleted successfully");
+        fetchDiscounts();
+        fetchStudentPlans();
+      } else {
+        const data = await response.json();
+        toast.error(data.error || "Failed to delete discount");
+      }
+    } catch {
+      toast.error("Failed to delete discount");
     }
   };
 
@@ -1105,7 +1704,8 @@ export default function AdminDashboard() {
     { id: "tutors", icon: GraduationCap, label: "Tutors" },
     { id: "projects", icon: Briefcase, label: "Projects" },
     { id: "admins", icon: Shield, label: "Admins", superAdminOnly: true },
-    { id: "plans", icon: CreditCard, label: "Subscription Plans", superAdminOnly: true },
+    { id: "student-plans", icon: BookOpen, label: "Student Plans", superAdminOnly: true },
+    { id: "plans", icon: CreditCard, label: "Resume Plans", superAdminOnly: true },
     { id: "subscriptions", icon: CreditCard, label: "User Subscriptions" },
     { id: "settings", icon: Settings, label: "Settings" },
   ];
@@ -1185,7 +1785,8 @@ export default function AdminDashboard() {
                 {activeTab === "tutors" && "Tutor Management"}
                 {activeTab === "projects" && "Project Management"}
                 {activeTab === "admins" && "Admin Management"}
-                {activeTab === "plans" && "Subscription Plans"}
+                {activeTab === "student-plans" && "Student Pricing Plans"}
+                {activeTab === "plans" && "Resume Subscription Plans"}
                 {activeTab === "subscriptions" && "User Subscriptions"}
                 {activeTab === "settings" && "Settings"}
               </h1>
@@ -1195,7 +1796,8 @@ export default function AdminDashboard() {
                 {activeTab === "tutors" && "Review pending tutor applications and manage approved tutors"}
                 {activeTab === "projects" && "View and manage all academic projects"}
                 {activeTab === "admins" && "Manage admin access and permissions"}
-                {activeTab === "plans" && "Create and manage subscription plans"}
+                {activeTab === "student-plans" && "Configure pricing tiers and document rates for students"}
+                {activeTab === "plans" && "Create and manage resume subscription plans"}
                 {activeTab === "subscriptions" && "View and activate user subscriptions"}
                 {activeTab === "settings" && "Configure system settings"}
               </p>
@@ -2364,6 +2966,245 @@ export default function AdminDashboard() {
                 </Table>
               </CardContent>
             </Card>
+          )}
+
+          {activeTab === "student-plans" && isSuperAdmin && (
+            <div className="space-y-6">
+              <div className="flex justify-end gap-2">
+                <Button 
+                  onClick={() => setShowDiscountForm(true)}
+                  className="bg-purple-600 hover:bg-purple-700"
+                  data-testid="button-new-discount"
+                >
+                  <Plus className="w-4 h-4 mr-2" /> Add Discount
+                </Button>
+                <Button 
+                  onClick={() => setShowStudentPlanForm(true)}
+                  className="bg-emerald-600 hover:bg-emerald-700"
+                  data-testid="button-new-student-plan"
+                >
+                  <Plus className="w-4 h-4 mr-2" /> Create New Plan
+                </Button>
+              </div>
+
+              {(showStudentPlanForm || editingStudentPlan) && (
+                <Card className="bg-slate-800 border-slate-700">
+                  <CardHeader>
+                    <CardTitle className="text-white">
+                      {editingStudentPlan ? "Edit Student Plan" : "Create New Student Plan"}
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <StudentPlanForm
+                      plan={editingStudentPlan}
+                      onSave={handleSaveStudentPlan}
+                      onCancel={() => { setEditingStudentPlan(null); setShowStudentPlanForm(false); }}
+                    />
+                  </CardContent>
+                </Card>
+              )}
+
+              {(showDiscountForm || editingDiscount) && (
+                <Card className="bg-slate-800 border-slate-700">
+                  <CardHeader>
+                    <CardTitle className="text-white">
+                      {editingDiscount ? "Edit Discount" : "Create New Discount"}
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <DiscountForm
+                      discount={editingDiscount}
+                      plans={studentPlans}
+                      onSave={handleSaveDiscount}
+                      onCancel={() => { setEditingDiscount(null); setShowDiscountForm(false); }}
+                    />
+                  </CardContent>
+                </Card>
+              )}
+
+              <div className="grid gap-6">
+                {studentPlans.map((plan) => (
+                  <Card key={plan.id} className="bg-slate-800 border-slate-700" data-testid={`card-student-plan-${plan.id}`}>
+                    <CardHeader className="border-b border-slate-700">
+                      <div className="flex items-center justify-between">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-3">
+                            <h3 className="text-xl font-bold text-white">{plan.name}</h3>
+                            {!plan.isActive && (
+                              <Badge variant="secondary">Inactive</Badge>
+                            )}
+                          </div>
+                          {plan.description && (
+                            <p className="text-sm text-slate-400">{plan.description}</p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-4">
+                          <div className="text-right">
+                            <p className="text-2xl font-bold text-emerald-400">{plan.basePrice} {plan.currency}</p>
+                            <p className="text-sm text-slate-400">{plan.validityDays} days validity</p>
+                          </div>
+                          <div className="flex gap-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="border-blue-500 text-blue-400 hover:bg-blue-500 hover:text-white"
+                              onClick={() => setEditingStudentPlan(plan)}
+                              data-testid={`button-edit-student-plan-${plan.id}`}
+                            >
+                              <Edit className="w-4 h-4" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="border-red-500 text-red-400 hover:bg-red-500 hover:text-white"
+                              onClick={() => handleDeleteStudentPlan(plan.id)}
+                              data-testid={`button-delete-student-plan-${plan.id}`}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    </CardHeader>
+                    <CardContent className="pt-4">
+                      <div className="space-y-4">
+                        <div>
+                          <div className="flex items-center justify-between mb-2">
+                            <h4 className="text-sm font-medium text-slate-300">Pricing Rates</h4>
+                            <PricingRateEditor 
+                              planId={plan.id} 
+                              rates={plan.rates || []}
+                              onSave={(rateData) => handleSavePricingRate(plan.id, rateData)}
+                              onDelete={handleDeletePricingRate}
+                            />
+                          </div>
+                          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                            {plan.rates?.map((rate) => (
+                              <div 
+                                key={rate.id} 
+                                className="bg-slate-700/50 rounded-lg p-3 border border-slate-600"
+                              >
+                                <div className="flex items-center justify-between">
+                                  <span className="text-slate-300 capitalize">{rate.documentType}</span>
+                                  {rate.requiresAdminApproval && (
+                                    <Badge variant="outline" className="text-amber-400 border-amber-400">
+                                      Manual
+                                    </Badge>
+                                  )}
+                                </div>
+                                <p className="text-lg font-bold text-white mt-1">
+                                  {rate.ratePerUnit !== null ? (
+                                    <>{rate.ratePerUnit} AED/{rate.unit}</>
+                                  ) : (
+                                    <span className="text-amber-400">Admin Quote</span>
+                                  )}
+                                </p>
+                              </div>
+                            ))}
+                            {(!plan.rates || plan.rates.length === 0) && (
+                              <p className="text-slate-500 text-sm col-span-4">No pricing rates configured</p>
+                            )}
+                          </div>
+                        </div>
+
+                        {plan.discounts && plan.discounts.length > 0 && (
+                          <div>
+                            <h4 className="text-sm font-medium text-slate-300 mb-2">Applied Discounts</h4>
+                            <div className="flex flex-wrap gap-2">
+                              {plan.discounts.map((discount) => (
+                                <Badge 
+                                  key={discount.id} 
+                                  className={discount.isActive ? "bg-purple-600" : "bg-slate-600"}
+                                >
+                                  {discount.name}: {discount.discountType === "percentage" ? `${discount.discountValue}%` : `${discount.discountValue} AED`}
+                                </Badge>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+
+                {studentPlans.length === 0 && (
+                  <Card className="bg-slate-800 border-slate-700">
+                    <CardContent className="p-12 text-center text-slate-400">
+                      No student plans created yet. Click "Create New Plan" to get started.
+                    </CardContent>
+                  </Card>
+                )}
+              </div>
+
+              {planDiscounts.length > 0 && (
+                <Card className="bg-slate-800 border-slate-700">
+                  <CardHeader>
+                    <CardTitle className="text-white flex items-center gap-2">
+                      <CreditCard className="w-5 h-5 text-purple-400" />
+                      All Discounts
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="p-0">
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="border-slate-700 hover:bg-slate-700/50">
+                          <TableHead className="text-slate-300">Name</TableHead>
+                          <TableHead className="text-slate-300">Type</TableHead>
+                          <TableHead className="text-slate-300">Value</TableHead>
+                          <TableHead className="text-slate-300">Applies To</TableHead>
+                          <TableHead className="text-slate-300">Status</TableHead>
+                          <TableHead className="text-slate-300 text-right">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {planDiscounts.map((discount) => {
+                          const plan = studentPlans.find(p => p.id === discount.planId);
+                          return (
+                            <TableRow key={discount.id} className="border-slate-700 hover:bg-slate-700/50">
+                              <TableCell className="text-white font-medium">{discount.name}</TableCell>
+                              <TableCell className="text-slate-300 capitalize">{discount.discountType}</TableCell>
+                              <TableCell className="text-emerald-400">
+                                {discount.discountType === "percentage" ? `${discount.discountValue}%` : `${discount.discountValue} AED`}
+                              </TableCell>
+                              <TableCell className="text-slate-300">
+                                {plan ? plan.name : discount.appliesTo === "all" ? "All Plans" : discount.appliesTo}
+                              </TableCell>
+                              <TableCell>
+                                {discount.isActive ? (
+                                  <Badge className="bg-emerald-500">Active</Badge>
+                                ) : (
+                                  <Badge variant="secondary">Inactive</Badge>
+                                )}
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <div className="flex justify-end gap-2">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="border-blue-500 text-blue-400 hover:bg-blue-500 hover:text-white"
+                                    onClick={() => setEditingDiscount(discount)}
+                                  >
+                                    <Edit className="w-4 h-4" />
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="border-red-500 text-red-400 hover:bg-red-500 hover:text-white"
+                                    onClick={() => handleDeleteDiscount(discount.id)}
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </Button>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
+                  </CardContent>
+                </Card>
+              )}
+            </div>
           )}
 
           {activeTab === "plans" && isSuperAdmin && (
