@@ -273,8 +273,11 @@ function PricingRateEditor({
   const [editingRate, setEditingRate] = useState<PlanPricingRate | null>(null);
   const [formData, setFormData] = useState({
     documentType: "",
-    unit: "page",
+    unit: "word",
     ratePerUnit: 0 as number | null,
+    basePrice: 0 as number | null,
+    additionalRate: 0 as number | null,
+    minPayment: 0 as number | null,
     requiresAdminApproval: false,
   });
 
@@ -285,14 +288,20 @@ function PricingRateEditor({
         documentType: rate.documentType,
         unit: rate.unit,
         ratePerUnit: rate.ratePerUnit,
+        basePrice: rate.basePrice,
+        additionalRate: rate.additionalRate,
+        minPayment: rate.minPayment,
         requiresAdminApproval: rate.requiresAdminApproval,
       });
     } else {
       setEditingRate(null);
       setFormData({
         documentType: "",
-        unit: "page",
+        unit: "word",
         ratePerUnit: 0,
+        basePrice: 0,
+        additionalRate: 0,
+        minPayment: 0,
         requiresAdminApproval: false,
       });
     }
@@ -353,7 +362,7 @@ function PricingRateEditor({
                   <SelectValue placeholder="Select type" />
                 </SelectTrigger>
                 <SelectContent className="bg-slate-700 border-slate-600">
-                  <SelectItem value="report" className="text-white">Report/Word</SelectItem>
+                  <SelectItem value="word" className="text-white">Word Document</SelectItem>
                   <SelectItem value="ppt" className="text-white">PowerPoint</SelectItem>
                   <SelectItem value="excel" className="text-white">Excel</SelectItem>
                   <SelectItem value="miscellaneous" className="text-white">Miscellaneous</SelectItem>
@@ -370,7 +379,7 @@ function PricingRateEditor({
                   <SelectValue placeholder="Select unit" />
                 </SelectTrigger>
                 <SelectContent className="bg-slate-700 border-slate-600">
-                  <SelectItem value="page" className="text-white">Per Page</SelectItem>
+                  <SelectItem value="word" className="text-white">Per Word</SelectItem>
                   <SelectItem value="slide" className="text-white">Per Slide</SelectItem>
                   <SelectItem value="item" className="text-white">Per Item</SelectItem>
                 </SelectContent>
@@ -382,25 +391,69 @@ function PricingRateEditor({
                 checked={formData.requiresAdminApproval}
                 onCheckedChange={(checked) => setFormData({ 
                   ...formData, 
-                  requiresAdminApproval: checked,
-                  ratePerUnit: checked ? null : formData.ratePerUnit 
+                  requiresAdminApproval: checked
                 })}
               />
               <Label htmlFor="requires-approval" className="text-slate-300">
                 Requires Admin Quote (no fixed rate)
               </Label>
             </div>
-            {!formData.requiresAdminApproval && (
-              <div>
-                <Label className="text-slate-300 mb-2 block">Rate per Unit (AED)</Label>
-                <Input
-                  type="number"
-                  value={formData.ratePerUnit || 0}
-                  onChange={(e) => setFormData({ ...formData, ratePerUnit: parseInt(e.target.value) || 0 })}
-                  className="bg-slate-700 border-slate-600 text-white"
-                  data-testid="input-rate-value"
-                />
-              </div>
+            {!formData.requiresAdminApproval && formData.documentType === 'word' && (
+              <>
+                <div className="border border-slate-600 rounded-lg p-4 space-y-4">
+                  <h4 className="text-white font-medium">Word Document Pricing</h4>
+                  <div>
+                    <Label className="text-slate-300 mb-2 block">Base Price (≤1000 words) in AED</Label>
+                    <Input
+                      type="number"
+                      value={formData.basePrice || 0}
+                      onChange={(e) => setFormData({ ...formData, basePrice: parseInt(e.target.value) || 0 })}
+                      className="bg-slate-700 border-slate-600 text-white"
+                      data-testid="input-base-price"
+                    />
+                    <p className="text-xs text-slate-400 mt-1">Price for projects up to 1000 words</p>
+                  </div>
+                  <div>
+                    <Label className="text-slate-300 mb-2 block">Additional Rate (per 100 words) in AED</Label>
+                    <Input
+                      type="number"
+                      value={formData.additionalRate || 0}
+                      onChange={(e) => setFormData({ ...formData, additionalRate: parseInt(e.target.value) || 0 })}
+                      className="bg-slate-700 border-slate-600 text-white"
+                      data-testid="input-additional-rate"
+                    />
+                    <p className="text-xs text-slate-400 mt-1">Rate for each additional 100 words over 1000</p>
+                  </div>
+                </div>
+              </>
+            )}
+            {!formData.requiresAdminApproval && formData.documentType === 'ppt' && (
+              <>
+                <div className="border border-slate-600 rounded-lg p-4 space-y-4">
+                  <h4 className="text-white font-medium">PPT Pricing</h4>
+                  <div>
+                    <Label className="text-slate-300 mb-2 block">Rate per Slide (AED)</Label>
+                    <Input
+                      type="number"
+                      value={formData.ratePerUnit || 0}
+                      onChange={(e) => setFormData({ ...formData, ratePerUnit: parseInt(e.target.value) || 0 })}
+                      className="bg-slate-700 border-slate-600 text-white"
+                      data-testid="input-rate-value"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-slate-300 mb-2 block">Minimum Payment (AED)</Label>
+                    <Input
+                      type="number"
+                      value={formData.minPayment || 0}
+                      onChange={(e) => setFormData({ ...formData, minPayment: parseInt(e.target.value) || 0 })}
+                      className="bg-slate-700 border-slate-600 text-white"
+                      data-testid="input-min-payment"
+                    />
+                    <p className="text-xs text-slate-400 mt-1">Minimum payment regardless of slide count</p>
+                  </div>
+                </div>
+              </>
             )}
             <div className="flex gap-2 justify-between mt-4">
               {editingRate && (
@@ -703,6 +756,9 @@ interface PlanPricingRate {
   documentType: string;
   unit: string;
   ratePerUnit: number | null;
+  basePrice: number | null;
+  additionalRate: number | null;
+  minPayment: number | null;
   requiresAdminApproval: boolean;
   createdAt: string;
 }
@@ -777,6 +833,7 @@ export default function AdminDashboard() {
   const [planDiscounts, setPlanDiscounts] = useState<PlanDiscount[]>([]);
   const [showDiscountForm, setShowDiscountForm] = useState(false);
   const [editingDiscount, setEditingDiscount] = useState<PlanDiscount | null>(null);
+  const [pricingConfig, setPricingConfig] = useState<Record<string, number>>({});
 
   const projectTabs = [
     "All", "New Assignment", "Approved", "Urgent", "Broadcasted", 
@@ -1067,6 +1124,7 @@ export default function AdminDashboard() {
       } else if (activeTab === "student-plans") {
         fetchStudentPlans();
         fetchDiscounts();
+        fetchPricingConfig();
       }
     }
   }, [activeTab, user]);
@@ -1201,6 +1259,37 @@ export default function AdminDashboard() {
       }
     } catch (error) {
       console.error("Failed to fetch student plans:", error);
+    }
+  };
+
+  const fetchPricingConfig = async () => {
+    try {
+      const response = await fetch("/api/admin/pricing-config");
+      if (response.ok) {
+        const data = await response.json();
+        setPricingConfig(data.config || {});
+      }
+    } catch (error) {
+      console.error("Failed to fetch pricing config:", error);
+    }
+  };
+
+  const handleUpdatePricingConfig = async (key: string, value: number) => {
+    try {
+      const response = await fetch(`/api/admin/pricing-config/${key}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ value }),
+      });
+      if (response.ok) {
+        setPricingConfig(prev => ({ ...prev, [key]: value }));
+        toast.success("Pricing config updated");
+      } else {
+        toast.error("Failed to update pricing config");
+      }
+    } catch (error) {
+      console.error("Failed to update pricing config:", error);
+      toast.error("Failed to update pricing config");
     }
   };
 
@@ -3022,6 +3111,78 @@ export default function AdminDashboard() {
                 </Card>
               )}
 
+              {/* Global Pricing Thresholds */}
+              <Card className="bg-slate-800 border-slate-700">
+                <CardHeader>
+                  <CardTitle className="text-white flex items-center gap-2">
+                    <Settings className="w-5 h-5 text-amber-400" />
+                    Global Pricing Thresholds
+                  </CardTitle>
+                  <p className="text-sm text-slate-400">
+                    Configure minimum payment thresholds that apply to all plans
+                  </p>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+                    <div className="bg-slate-700/50 rounded-lg p-4 border border-slate-600">
+                      <Label className="text-slate-300 text-sm">Min Word Threshold</Label>
+                      <Input
+                        type="number"
+                        value={pricingConfig.min_word_threshold || 700}
+                        onChange={(e) => handleUpdatePricingConfig('min_word_threshold', parseInt(e.target.value) || 0)}
+                        className="bg-slate-700 border-slate-600 text-white mt-2"
+                        data-testid="input-min-word-threshold"
+                      />
+                      <p className="text-xs text-slate-400 mt-1">Projects at or below this word count use minimum payment</p>
+                    </div>
+                    <div className="bg-slate-700/50 rounded-lg p-4 border border-slate-600">
+                      <Label className="text-slate-300 text-sm">Min Page Threshold</Label>
+                      <Input
+                        type="number"
+                        value={pricingConfig.min_page_threshold || 2}
+                        onChange={(e) => handleUpdatePricingConfig('min_page_threshold', parseInt(e.target.value) || 0)}
+                        className="bg-slate-700 border-slate-600 text-white mt-2"
+                        data-testid="input-min-page-threshold"
+                      />
+                      <p className="text-xs text-slate-400 mt-1">Projects at or below this page count use minimum payment</p>
+                    </div>
+                    <div className="bg-slate-700/50 rounded-lg p-4 border border-slate-600">
+                      <Label className="text-slate-300 text-sm">Minimum Payment (AED)</Label>
+                      <Input
+                        type="number"
+                        value={pricingConfig.min_payment || 100}
+                        onChange={(e) => handleUpdatePricingConfig('min_payment', parseInt(e.target.value) || 0)}
+                        className="bg-slate-700 border-slate-600 text-white mt-2"
+                        data-testid="input-min-payment-global"
+                      />
+                      <p className="text-xs text-slate-400 mt-1">Flat payment for small projects</p>
+                    </div>
+                    <div className="bg-slate-700/50 rounded-lg p-4 border border-slate-600">
+                      <Label className="text-slate-300 text-sm">Min PPT Payment (AED)</Label>
+                      <Input
+                        type="number"
+                        value={pricingConfig.min_ppt_payment || 100}
+                        onChange={(e) => handleUpdatePricingConfig('min_ppt_payment', parseInt(e.target.value) || 0)}
+                        className="bg-slate-700 border-slate-600 text-white mt-2"
+                        data-testid="input-min-ppt-payment"
+                      />
+                      <p className="text-xs text-slate-400 mt-1">Minimum payment for any PPT project</p>
+                    </div>
+                    <div className="bg-slate-700/50 rounded-lg p-4 border border-slate-600">
+                      <Label className="text-slate-300 text-sm">Word Base Threshold</Label>
+                      <Input
+                        type="number"
+                        value={pricingConfig.word_base_threshold || 1000}
+                        onChange={(e) => handleUpdatePricingConfig('word_base_threshold', parseInt(e.target.value) || 0)}
+                        className="bg-slate-700 border-slate-600 text-white mt-2"
+                        data-testid="input-word-base-threshold"
+                      />
+                      <p className="text-xs text-slate-400 mt-1">Word count where additional rate starts applying</p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+
               <div className="grid gap-6">
                 {studentPlans.map((plan) => (
                   <Card key={plan.id} className="bg-slate-800 border-slate-700" data-testid={`card-student-plan-${plan.id}`}>
@@ -3092,13 +3253,33 @@ export default function AdminDashboard() {
                                     </Badge>
                                   )}
                                 </div>
-                                <p className="text-lg font-bold text-white mt-1">
-                                  {rate.ratePerUnit !== null ? (
-                                    <>{rate.ratePerUnit} AED/{rate.unit}</>
-                                  ) : (
-                                    <span className="text-amber-400">Admin Quote</span>
-                                  )}
-                                </p>
+                                {rate.documentType === 'word' ? (
+                                  <div className="mt-1">
+                                    <p className="text-sm text-white">
+                                      Base: <span className="font-bold text-emerald-400">{rate.basePrice || 0} AED</span> (≤1000 words)
+                                    </p>
+                                    <p className="text-sm text-white">
+                                      +<span className="font-bold text-emerald-400">{rate.additionalRate || 0} AED</span>/100 words
+                                    </p>
+                                  </div>
+                                ) : rate.documentType === 'ppt' ? (
+                                  <div className="mt-1">
+                                    <p className="text-sm text-white">
+                                      <span className="font-bold text-emerald-400">{rate.ratePerUnit || 0} AED</span>/slide
+                                    </p>
+                                    <p className="text-sm text-white">
+                                      Min: <span className="font-bold text-amber-400">{rate.minPayment || 0} AED</span>
+                                    </p>
+                                  </div>
+                                ) : (
+                                  <p className="text-lg font-bold text-white mt-1">
+                                    {rate.ratePerUnit !== null ? (
+                                      <>{rate.ratePerUnit} AED/{rate.unit}</>
+                                    ) : (
+                                      <span className="text-amber-400">Admin Quote</span>
+                                    )}
+                                  </p>
+                                )}
                               </div>
                             ))}
                             {(!plan.rates || plan.rates.length === 0) && (
