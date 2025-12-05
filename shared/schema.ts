@@ -147,6 +147,7 @@ export const projects = pgTable("projects", {
   subject: text("subject").notNull(), // General academic writing, Case study, etc.
   documentType: text("document_type").notNull(), // JSON array: ["Word", "PPT", "Excel", "Miscellaneous"]
   numberOfPages: integer("number_of_pages").default(0).notNull(),
+  numberOfWords: integer("number_of_words").default(0).notNull(), // Word count for pricing
   numberOfSlides: integer("number_of_slides").default(0), // For PPT documents
   englishLevel: text("english_level").default("Basic").notNull(), // Basic, Intermediate, Advanced
   referencingStyle: text("referencing_style").default("APA").notNull(), // APA, MLA, Harvard, Chicago
@@ -281,12 +282,16 @@ export type InsertStudentPlan = z.infer<typeof insertStudentPlanSchema>;
 export type StudentPlan = typeof studentPlans.$inferSelect;
 
 // Plan Pricing Rates table - pricing per document type for each plan
+// Word-based pricing: basePrice for ≤1000 words, additionalRate per 100 words over 1000
 export const planPricingRates = pgTable("plan_pricing_rates", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   planId: varchar("plan_id").references(() => studentPlans.id).notNull(),
-  documentType: text("document_type").notNull(), // report, ppt, excel, miscellaneous
-  unit: text("unit").notNull(), // page, slide, item
-  ratePerUnit: integer("rate_per_unit"), // Rate in AED per unit (null = discuss with admin)
+  documentType: text("document_type").notNull(), // word, ppt, excel, miscellaneous
+  unit: text("unit").notNull(), // word, slide, item
+  ratePerUnit: integer("rate_per_unit"), // Legacy: Rate in AED per unit (null = discuss with admin)
+  basePrice: integer("base_price"), // Price for ≤1000 words (e.g., 150 for Basic, 120 for Standard/Premium)
+  additionalRate: integer("additional_rate"), // Rate per 100 words over 1000 (e.g., 15 for Basic, 12 for Standard, 10 for Premium)
+  minPayment: integer("min_payment"), // Minimum payment for this doc type (e.g., 100 for PPT)
   requiresAdminApproval: boolean("requires_admin_approval").default(false).notNull(), // If true, admin must set price
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
@@ -298,6 +303,23 @@ export const insertPlanPricingRateSchema = createInsertSchema(planPricingRates).
 
 export type InsertPlanPricingRate = z.infer<typeof insertPlanPricingRateSchema>;
 export type PlanPricingRate = typeof planPricingRates.$inferSelect;
+
+// Global Pricing Config table - system-wide pricing thresholds and minimums
+export const pricingConfig = pgTable("pricing_config", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  configKey: text("config_key").notNull().unique(), // Unique key for the config
+  configValue: integer("config_value").notNull(), // Value
+  description: text("description"), // Human-readable description
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertPricingConfigSchema = createInsertSchema(pricingConfig).omit({
+  id: true,
+  updatedAt: true,
+});
+
+export type InsertPricingConfig = z.infer<typeof insertPricingConfigSchema>;
+export type PricingConfig = typeof pricingConfig.$inferSelect;
 
 // Plan Discounts table - discounts that can be applied to plans or projects
 export const planDiscounts = pgTable("plan_discounts", {
