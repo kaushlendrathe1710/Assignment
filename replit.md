@@ -70,11 +70,16 @@ Preferred communication style: Simple, everyday language.
 - **user_subscriptions**: Links users to plans with validity periods and usage tracking
 - **download_history**: Audit trail of resume downloads with timestamps and format tracking
 - **user_sessions**: PostgreSQL-based session store for Express sessions
-- **projects**: User-posted assignments with title, subject, deadline, status, and tutor assignment
+- **projects**: User-posted assignments with title, subject, deadline, status, tutor assignment, quotedAmount, quoteStatus, studentPlanId, discountApplied
 - **project_files**: Uploaded guideline files for projects
 - **project_applications**: Tutor applications for broadcasted projects (pending/assigned/rejected/withdrawn)
 - **solution_submissions**: Tracks tutor submission attempts with version, status (pending_review/accepted/rejected), rejection reason
 - **solution_files**: Files attached to each solution submission
+- **student_plans**: Tiered subscription plans for project pricing (Basic, Standard, Premium)
+- **plan_pricing_rates**: Per-document-type pricing rates per plan (Word/PPT per page, Excel/Misc require admin approval)
+- **plan_discounts**: Percentage or fixed discounts applicable to student plans
+- **student_plan_subscriptions**: Links students to their active pricing plans
+- **project_price_overrides**: Admin-set manual pricing for specific projects
 
 **Schema Design Principles:**
 - UUID-based primary keys using PostgreSQL's gen_random_uuid()

@@ -837,6 +837,24 @@ export async function registerRoutes(
     }
   });
 
+  // Get available student plans (public for display)
+  app.get("/api/student-plans", async (req, res) => {
+    try {
+      const plans = await storage.getActiveStudentPlans();
+      res.json({ plans: plans.map(p => ({
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        monthlyFee: p.monthlyFee,
+        validityDays: p.validityDays,
+        isActive: p.isActive,
+      }))});
+    } catch (error) {
+      console.error("Error fetching student plans:", error);
+      res.status(500).json({ error: "Failed to fetch student plans" });
+    }
+  });
+
   // Get current user's subscription status
   app.get("/api/subscription", async (req, res) => {
     if (!req.session.userId) {
@@ -1113,7 +1131,7 @@ export async function registerRoutes(
       const projectNumber = await storage.getNextAssignmentNumber(req.session.userId);
       const assignmentId = `Gen_${userName}_${dateStr}_${String(projectNumber).padStart(6, '0')}`;
 
-      const project = await storage.createProject({
+      let project = await storage.createProject({
         assignmentId,
         userId: req.session.userId,
         title: projectData.title,
@@ -1126,6 +1144,37 @@ export async function registerRoutes(
         description: projectData.description || null,
       });
 
+      // Calculate pricing based on student's active plan subscription
+      const studentPlanSub = await storage.getActiveStudentPlanSubscription(req.session.userId);
+      if (studentPlanSub) {
+        const pricing = await storage.calculateProjectPrice(project.id, studentPlanSub.planId);
+        
+        // Apply any active discounts for this plan
+        let discountAmount = 0;
+        if (pricing.total > 0) {
+          const activeDiscounts = await storage.getActivePlanDiscounts();
+          const planDiscount = activeDiscounts.find(d => d.planId === studentPlanSub.planId);
+          if (planDiscount) {
+            if (planDiscount.discountType === 'percentage') {
+              discountAmount = Math.round(pricing.total * (planDiscount.discountValue / 100));
+            } else {
+              discountAmount = planDiscount.discountValue;
+            }
+          }
+        }
+
+        const finalAmount = Math.max(0, pricing.total - discountAmount);
+        const quoteStatus = pricing.requiresAdminApproval ? 'pending_admin' : 'auto';
+
+        // Update project with pricing info
+        project = await storage.updateProject(project.id, {
+          quotedAmount: finalAmount,
+          quoteStatus,
+          studentPlanId: studentPlanSub.planId,
+          discountApplied: discountAmount,
+        });
+      }
+
       res.json({ project });
     } catch (error) {
       console.error("Error creating project:", error);
@@ -1133,6 +1182,88 @@ export async function registerRoutes(
         return res.status(400).json({ error: error.errors[0].message });
       }
       res.status(500).json({ error: "Failed to create project" });
+    }
+  });
+
+  // Preview project pricing based on student's current plan (before submitting)
+  app.post("/api/projects/preview-pricing", async (req, res) => {
+    if (!req.session.userId) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    try {
+      const previewData = z.object({
+        documentType: z.string().min(1, "Document type is required"), // Can be JSON array or single type
+        numberOfPages: z.number().int().min(0).default(0),
+        numberOfSlides: z.number().int().min(0).optional(),
+      }).parse(req.body);
+
+      // Check if user has an active plan subscription
+      const studentPlanSub = await storage.getActiveStudentPlanSubscription(req.session.userId);
+      if (!studentPlanSub) {
+        return res.json({
+          hasPlan: false,
+          message: "No active plan subscription. Subscribe to a plan to see pricing.",
+          pricing: null,
+        });
+      }
+
+      // Use the shared pricing calculation method (supports multi-doc)
+      const pricing = await storage.previewProjectPrice(
+        studentPlanSub.planId,
+        previewData.documentType,
+        previewData.numberOfPages,
+        previewData.numberOfSlides
+      );
+
+      if (pricing.requiresAdminApproval) {
+        return res.json({
+          hasPlan: true,
+          planName: studentPlanSub.plan.name,
+          pricing: {
+            requiresAdminApproval: true,
+            message: "One or more document types require admin approval for pricing.",
+            ratePerUnit: null,
+            total: null,
+            breakdown: pricing.breakdown,
+          },
+        });
+      }
+
+      // Apply discounts using the same logic as project creation
+      let discountAmount = 0;
+      if (pricing.total > 0) {
+        const activeDiscounts = await storage.getActivePlanDiscounts();
+        const planDiscount = activeDiscounts.find(d => d.planId === studentPlanSub.planId);
+        if (planDiscount) {
+          if (planDiscount.discountType === 'percentage') {
+            discountAmount = Math.round(pricing.total * (planDiscount.discountValue / 100));
+          } else {
+            discountAmount = planDiscount.discountValue;
+          }
+        }
+      }
+
+      const finalAmount = Math.max(0, pricing.total - discountAmount);
+
+      res.json({
+        hasPlan: true,
+        planName: studentPlanSub.plan.name,
+        pricing: {
+          requiresAdminApproval: false,
+          breakdown: pricing.breakdown,
+          subtotal: pricing.total,
+          discountAmount,
+          discountDescription: discountAmount > 0 ? `AED ${discountAmount} discount applied` : null,
+          total: finalAmount,
+        },
+      });
+    } catch (error) {
+      console.error("Error previewing pricing:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: "Failed to preview pricing" });
     }
   });
 
@@ -1404,6 +1535,9 @@ export async function registerRoutes(
         sPayment: z.number().nullable().optional(),
         feedbackReview: z.string().max(1000).nullable().optional(),
         additionalNotes: z.string().max(2000).nullable().optional(),
+        quotedAmount: z.number().int().min(0).nullable().optional(),
+        quoteStatus: z.enum(["auto", "manual", "pending_admin"]).optional(),
+        discountApplied: z.number().int().min(0).nullable().optional(),
       }).strict().parse(req.body);
 
       const updatedProject = await storage.updateProject(req.params.id, updateData);
@@ -2494,8 +2628,29 @@ export async function registerRoutes(
     }
 
     try {
-      const subscription = await storage.getActiveStudentPlanSubscription(req.session.userId);
-      res.json({ subscription });
+      const subWithPlan = await storage.getActiveStudentPlanSubscription(req.session.userId);
+      if (!subWithPlan) {
+        return res.json({ hasSubscription: false });
+      }
+      
+      res.json({ 
+        hasSubscription: true,
+        subscription: {
+          id: subWithPlan.id,
+          planId: subWithPlan.planId,
+          planName: subWithPlan.plan.name,
+          startDate: subWithPlan.startDate,
+          endDate: subWithPlan.endDate,
+          isActive: subWithPlan.isActive,
+        },
+        plan: {
+          id: subWithPlan.plan.id,
+          name: subWithPlan.plan.name,
+          description: subWithPlan.plan.description,
+          monthlyFee: subWithPlan.plan.monthlyFee,
+          validityDays: subWithPlan.plan.validityDays,
+        }
+      });
     } catch (error) {
       console.error("Error fetching plan subscription:", error);
       res.status(500).json({ error: "Failed to fetch plan subscription" });

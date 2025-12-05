@@ -166,6 +166,7 @@ export interface IStorage {
   deleteProjectPriceOverride(id: string): Promise<void>;
 
   // Pricing calculation
+  previewProjectPrice(planId: string, documentTypes: string | string[], numberOfPages: number, numberOfSlides?: number): Promise<{ total: number; breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean }[]; requiresAdminApproval: boolean }>;
   calculateProjectPrice(projectId: string, planId: string): Promise<{ total: number; breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean }[]; requiresAdminApproval: boolean }>;
 }
 
@@ -1166,7 +1167,110 @@ export class DatabaseStorage implements IStorage {
     await db.delete(projectPriceOverrides).where(eq(projectPriceOverrides.id, id));
   }
 
-  // Pricing calculation
+  // Shared pricing calculation logic
+  private calculatePriceFromRates(
+    documentType: string,
+    numberOfPages: number,
+    rates: PlanPricingRate[],
+    overrides: ProjectPriceOverride[] = []
+  ): { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean } {
+    const normalizedType = documentType.toLowerCase().replace(/[^a-z]/g, '');
+    
+    const rate = rates.find(r => {
+      const rateType = r.documentType.toLowerCase().replace(/[^a-z]/g, '');
+      return rateType === normalizedType || 
+             (normalizedType === 'word' && rateType === 'report') ||
+             (normalizedType === 'powerpoint' && rateType === 'ppt');
+    });
+
+    const override = overrides.find(o => o.documentType === documentType);
+
+    let quantity = 0;
+    let rateValue: number | null = null;
+    let subtotal: number | null = null;
+    let needsApproval = false;
+
+    if (normalizedType === 'word' || normalizedType === 'report') {
+      quantity = numberOfPages;
+    } else if (normalizedType === 'ppt' || normalizedType === 'powerpoint') {
+      quantity = numberOfPages; // For PPT, numberOfPages represents slides
+    } else {
+      quantity = 1; // For Excel and Miscellaneous
+    }
+
+    if (override) {
+      rateValue = override.overrideAmount;
+      subtotal = override.overrideAmount;
+    } else if (rate) {
+      if (rate.requiresAdminApproval || rate.ratePerUnit === null) {
+        needsApproval = true;
+      } else {
+        rateValue = rate.ratePerUnit;
+        subtotal = quantity * rateValue;
+      }
+    }
+
+    return {
+      documentType,
+      quantity,
+      rate: rateValue,
+      subtotal,
+      requiresApproval: needsApproval
+    };
+  }
+
+  // Preview pricing for document types without creating a project
+  async previewProjectPrice(planId: string, documentTypes: string | string[], numberOfPages: number, numberOfSlides?: number): Promise<{
+    total: number;
+    breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean }[];
+    requiresAdminApproval: boolean;
+  }> {
+    const rates = await this.getPlanPricingRates(planId);
+    
+    // Parse document types (can be a JSON string array or a single string)
+    let docTypes: string[] = [];
+    if (typeof documentTypes === 'string') {
+      try {
+        docTypes = JSON.parse(documentTypes);
+      } catch {
+        docTypes = [documentTypes];
+      }
+    } else {
+      docTypes = documentTypes;
+    }
+    
+    let total = 0;
+    let requiresAdminApproval = false;
+    const breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean }[] = [];
+
+    for (const docType of docTypes) {
+      const normalizedType = docType.toLowerCase().replace(/[^a-z]/g, '');
+      // Use pages for Word, slides for PPT, 1 for Excel/Misc
+      let quantity = 0;
+      if (normalizedType === 'word' || normalizedType === 'report') {
+        quantity = numberOfPages;
+      } else if (normalizedType === 'ppt' || normalizedType === 'powerpoint') {
+        quantity = numberOfSlides || numberOfPages; // Use slides if provided, otherwise pages
+      } else {
+        quantity = 1;
+      }
+      
+      const result = this.calculatePriceFromRates(docType, quantity, rates);
+      
+      if (result.subtotal) {
+        total += result.subtotal;
+      }
+      if (result.requiresApproval) {
+        requiresAdminApproval = true;
+      }
+      
+      breakdown.push(result);
+    }
+    
+    return { total, breakdown, requiresAdminApproval };
+  }
+
+  // Pricing calculation for existing project
   async calculateProjectPrice(projectId: string, planId: string): Promise<{
     total: number;
     breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean }[];
@@ -1193,54 +1297,21 @@ export class DatabaseStorage implements IStorage {
     }
 
     for (const docType of documentTypes) {
-      const normalizedType = docType.toLowerCase().replace(/[^a-z]/g, '');
+      const result = this.calculatePriceFromRates(
+        docType, 
+        project.numberOfPages || 0, 
+        rates, 
+        overrides
+      );
       
-      // Find the matching rate
-      const rate = rates.find(r => {
-        const rateType = r.documentType.toLowerCase().replace(/[^a-z]/g, '');
-        return rateType === normalizedType || 
-               (normalizedType === 'word' && rateType === 'report') ||
-               (normalizedType === 'powerpoint' && rateType === 'ppt');
-      });
-
-      // Check for manual override
-      const override = overrides.find(o => o.documentType === docType);
-
-      let quantity = 0;
-      let rateValue: number | null = null;
-      let subtotal: number | null = null;
-      let needsApproval = false;
-
-      if (normalizedType === 'word' || normalizedType === 'report') {
-        quantity = project.numberOfPages || 0;
-      } else if (normalizedType === 'ppt' || normalizedType === 'powerpoint') {
-        quantity = project.numberOfSlides || 0;
-      } else {
-        quantity = 1; // For Excel and Miscellaneous
+      if (result.subtotal) {
+        total += result.subtotal;
       }
-
-      if (override) {
-        rateValue = override.overrideAmount;
-        subtotal = override.overrideAmount;
-        total += subtotal;
-      } else if (rate) {
-        if (rate.requiresAdminApproval || rate.ratePerUnit === null) {
-          needsApproval = true;
-          requiresAdminApproval = true;
-        } else {
-          rateValue = rate.ratePerUnit;
-          subtotal = quantity * rateValue;
-          total += subtotal;
-        }
+      if (result.requiresApproval) {
+        requiresAdminApproval = true;
       }
-
-      breakdown.push({
-        documentType: docType,
-        quantity,
-        rate: rateValue,
-        subtotal,
-        requiresApproval: needsApproval
-      });
+      
+      breakdown.push(result);
     }
 
     return { total, breakdown, requiresAdminApproval };

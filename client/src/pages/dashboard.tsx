@@ -35,6 +35,7 @@ import { CleanTemplate } from "@/components/templates/clean";
 import { GradientTemplate } from "@/components/templates/gradient";
 import { SharpTemplate } from "@/components/templates/sharp";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
+import { Separator } from "@/components/ui/separator";
 import {
   Table,
   TableBody,
@@ -193,8 +194,33 @@ interface Project {
   status: string;
   assignmentStatus: string;
   sPayment: string | null;
+  quotedAmount: number | null;
+  quoteStatus: string | null;
+  discountApplied: number | null;
   createdAt: string;
   updatedAt: string;
+}
+
+interface StudentPlan {
+  id: string;
+  name: string;
+  description: string | null;
+  monthlyFee: number;
+  validityDays: number;
+  isActive: boolean;
+}
+
+interface StudentPlanSubscriptionInfo {
+  hasSubscription: boolean;
+  subscription?: {
+    id: string;
+    planId: string;
+    planName: string;
+    startDate: string;
+    endDate: string | null;
+    isActive: boolean;
+  };
+  plan?: StudentPlan;
 }
 
 export default function Dashboard() {
@@ -208,6 +234,8 @@ export default function Dashboard() {
   const [deleteProjectId, setDeleteProjectId] = useState<string | null>(null);
   const [subscription, setSubscription] = useState<SubscriptionInfo | null>(null);
   const [availablePlans, setAvailablePlans] = useState<Plan[]>([]);
+  const [studentPlanSubscription, setStudentPlanSubscription] = useState<StudentPlanSubscriptionInfo | null>(null);
+  const [availableStudentPlans, setAvailableStudentPlans] = useState<StudentPlan[]>([]);
   const [templateSearch, setTemplateSearch] = useState("");
   const [templateCategory, setTemplateCategory] = useState<string>("all");
   const [projectsExpanded, setProjectsExpanded] = useState(false);
@@ -243,6 +271,8 @@ export default function Dashboard() {
     fetchProjects();
     fetchSubscription();
     fetchPlans();
+    fetchStudentPlanSubscription();
+    fetchStudentPlans();
 
     // Check for tab query param
     const params = new URLSearchParams(window.location.search);
@@ -328,6 +358,30 @@ export default function Dashboard() {
       }
     } catch (error) {
       console.error("Failed to fetch plans:", error);
+    }
+  };
+
+  const fetchStudentPlanSubscription = async () => {
+    try {
+      const response = await fetch("/api/my-plan-subscription");
+      if (response.ok) {
+        const data = await response.json();
+        setStudentPlanSubscription(data);
+      }
+    } catch (error) {
+      console.error("Failed to fetch student plan subscription:", error);
+    }
+  };
+
+  const fetchStudentPlans = async () => {
+    try {
+      const response = await fetch("/api/student-plans");
+      if (response.ok) {
+        const data = await response.json();
+        setAvailableStudentPlans(data.plans);
+      }
+    } catch (error) {
+      console.error("Failed to fetch student plans:", error);
     }
   };
 
@@ -1044,7 +1098,7 @@ export default function Dashboard() {
 
               <Card>
                 <CardHeader>
-                  <CardTitle>Available Plans</CardTitle>
+                  <CardTitle>Available Resume Plans</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -1102,6 +1156,120 @@ export default function Dashboard() {
                     {availablePlans.length === 0 && (
                       <div className="col-span-2 text-center py-8 text-slate-500">
                         No plans available at the moment
+                      </div>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Separator className="my-8" />
+
+              <h2 className="text-2xl font-bold text-slate-900 mb-6">Project Pricing Plans</h2>
+
+              {studentPlanSubscription?.hasSubscription ? (
+                <Card className="mb-6">
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <Briefcase className="w-5 h-5 text-emerald-500" />
+                      Active Project Plan: {studentPlanSubscription.subscription?.planName}
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="bg-slate-50 rounded-xl p-4">
+                        <p className="text-sm text-slate-500 mb-1">Monthly Fee</p>
+                        <p className="text-2xl font-bold text-slate-800">
+                          {studentPlanSubscription.plan?.monthlyFee} AED
+                        </p>
+                      </div>
+                      <div className="bg-slate-50 rounded-xl p-4">
+                        <p className="text-sm text-slate-500 mb-1">Valid Until</p>
+                        <p className="text-2xl font-bold text-slate-800">
+                          {studentPlanSubscription.subscription?.endDate
+                            ? new Date(studentPlanSubscription.subscription.endDate).toLocaleDateString()
+                            : "Unlimited"
+                          }
+                        </p>
+                      </div>
+                    </div>
+                    {studentPlanSubscription.plan?.description && (
+                      <p className="text-slate-600 text-sm mt-2">{studentPlanSubscription.plan.description}</p>
+                    )}
+                  </CardContent>
+                </Card>
+              ) : (
+                <Card className="bg-gradient-to-br from-emerald-50 to-teal-50 border-emerald-200 mb-6">
+                  <CardContent className="p-6">
+                    <div className="flex items-center gap-4">
+                      <div className="w-16 h-16 bg-emerald-500/20 rounded-xl flex items-center justify-center">
+                        <Briefcase className="w-8 h-8 text-emerald-600" />
+                      </div>
+                      <div>
+                        <h3 className="text-xl font-bold text-slate-800">
+                          No Active Project Plan
+                        </h3>
+                        <p className="text-slate-600">
+                          Subscribe to a project plan to get discounted rates on your assignments.
+                        </p>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>Available Project Plans</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    {availableStudentPlans.map((plan) => (
+                      <div
+                        key={plan.id}
+                        className={`rounded-xl border-2 p-6 transition-all ${
+                          studentPlanSubscription?.subscription?.planId === plan.id
+                            ? "border-emerald-500 bg-emerald-50"
+                            : "border-slate-200 hover:border-slate-300"
+                        }`}
+                        data-testid={`card-student-plan-${plan.id}`}
+                      >
+                        <div className="flex justify-between items-start mb-4">
+                          <div>
+                            <h3 className="text-xl font-bold text-slate-800">{plan.name}</h3>
+                            <p className="text-3xl font-bold text-emerald-600 mt-1">
+                              {plan.monthlyFee} AED
+                              <span className="text-sm font-normal text-slate-500">/month</span>
+                            </p>
+                          </div>
+                          {studentPlanSubscription?.subscription?.planId === plan.id && (
+                            <Badge className="bg-emerald-500">Current</Badge>
+                          )}
+                        </div>
+                        
+                        {plan.description && (
+                          <p className="text-sm text-slate-600 mb-4">{plan.description}</p>
+                        )}
+                        
+                        <ul className="space-y-2 text-sm text-slate-600 mb-4">
+                          <li className="flex items-center gap-2">
+                            <Clock className="w-4 h-4 text-blue-500" />
+                            {plan.validityDays === 0 ? "No expiration" : `${plan.validityDays} days validity`}
+                          </li>
+                        </ul>
+
+                        {studentPlanSubscription?.subscription?.planId !== plan.id && (
+                          <div className="pt-4 border-t">
+                            <p className="text-xs text-slate-500 mb-2">
+                              Contact admin to subscribe to this plan
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+
+                    {availableStudentPlans.length === 0 && (
+                      <div className="col-span-3 text-center py-8 text-slate-500">
+                        No project plans available at the moment
                       </div>
                     )}
                   </div>
