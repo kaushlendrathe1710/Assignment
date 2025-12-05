@@ -1,7 +1,7 @@
 import { 
   users, otpCodes, resumes, subscriptionPlans, userSubscriptions, downloadHistory, projects, projectFiles, projectApplications,
   solutionSubmissions, solutionFiles, studentPlans, planPricingRates, planDiscounts, studentPlanSubscriptions, projectPriceOverrides,
-  pricingConfig,
+  pricingConfig, wallets, walletTransactions,
   type User, type InsertUser, type OtpCode, type InsertOtpCode, type Resume, type InsertResume,
   type SubscriptionPlan, type InsertSubscriptionPlan, type UserSubscription, type InsertUserSubscription,
   type DownloadHistory, type InsertDownloadHistory, type Project, type InsertProject, type ProjectFile, type InsertProjectFile,
@@ -9,7 +9,8 @@ import {
   type SolutionSubmission, type InsertSolutionSubmission, type SolutionFile, type InsertSolutionFile,
   type StudentPlan, type InsertStudentPlan, type PlanPricingRate, type InsertPlanPricingRate,
   type PlanDiscount, type InsertPlanDiscount, type StudentPlanSubscription, type InsertStudentPlanSubscription,
-  type ProjectPriceOverride, type InsertProjectPriceOverride, type PricingConfig, type InsertPricingConfig
+  type ProjectPriceOverride, type InsertProjectPriceOverride, type PricingConfig, type InsertPricingConfig,
+  type Wallet, type InsertWallet, type WalletTransaction, type InsertWalletTransaction
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, gt, sql, desc, isNull } from "drizzle-orm";
@@ -174,6 +175,26 @@ export interface IStorage {
   // Pricing calculation (word-based)
   previewProjectPrice(planId: string, documentTypes: string | string[], numberOfWords: number, numberOfPages: number, numberOfSlides?: number): Promise<{ total: number; breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean; minApplied?: boolean }[]; requiresAdminApproval: boolean }>;
   calculateProjectPrice(projectId: string, planId: string): Promise<{ total: number; breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean; minApplied?: boolean }[]; requiresAdminApproval: boolean }>;
+
+  // Wallet methods
+  getWallet(userId: string): Promise<Wallet | undefined>;
+  getWalletById(walletId: string): Promise<Wallet | undefined>;
+  createWallet(wallet: InsertWallet): Promise<Wallet>;
+  updateWallet(walletId: string, data: Partial<InsertWallet>): Promise<Wallet>;
+  getAllWallets(): Promise<(Wallet & { user: User })[]>;
+  
+  // Wallet transaction methods
+  getWalletTransactions(walletId: string, limit?: number, offset?: number): Promise<WalletTransaction[]>;
+  createWalletTransaction(transaction: InsertWalletTransaction): Promise<WalletTransaction>;
+  
+  // Wallet operations (atomic)
+  addFunds(userId: string, amount: number, description: string, createdBy?: string, reference?: string): Promise<{ wallet: Wallet; transaction: WalletTransaction }>;
+  chargeWallet(userId: string, amount: number, projectId: string, description: string): Promise<{ wallet: Wallet; transaction: WalletTransaction }>;
+  refundWallet(userId: string, amount: number, projectId: string, description: string, createdBy?: string): Promise<{ wallet: Wallet; transaction: WalletTransaction }>;
+  adjustBalance(userId: string, amount: number, description: string, createdBy: string): Promise<{ wallet: Wallet; transaction: WalletTransaction }>;
+  
+  // Wallet analytics
+  getWalletStats(): Promise<{ totalDeposits: number; totalCharges: number; totalRefunds: number; totalBalance: number; walletCount: number }>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1423,6 +1444,191 @@ export class DatabaseStorage implements IStorage {
     }
 
     return { total, breakdown, requiresAdminApproval };
+  }
+
+  // Wallet methods
+  async getWallet(userId: string): Promise<Wallet | undefined> {
+    const [wallet] = await db.select().from(wallets).where(eq(wallets.userId, userId));
+    return wallet || undefined;
+  }
+
+  async getWalletById(walletId: string): Promise<Wallet | undefined> {
+    const [wallet] = await db.select().from(wallets).where(eq(wallets.id, walletId));
+    return wallet || undefined;
+  }
+
+  async createWallet(wallet: InsertWallet): Promise<Wallet> {
+    const [newWallet] = await db.insert(wallets).values(wallet).returning();
+    return newWallet;
+  }
+
+  async updateWallet(walletId: string, data: Partial<InsertWallet>): Promise<Wallet> {
+    const [wallet] = await db
+      .update(wallets)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(wallets.id, walletId))
+      .returning();
+    return wallet;
+  }
+
+  async getAllWallets(): Promise<(Wallet & { user: User })[]> {
+    const results = await db
+      .select()
+      .from(wallets)
+      .innerJoin(users, eq(wallets.userId, users.id))
+      .orderBy(desc(wallets.createdAt));
+    
+    return results.map(r => ({
+      ...r.wallets,
+      user: r.users
+    }));
+  }
+
+  // Wallet transaction methods
+  async getWalletTransactions(walletId: string, limit = 50, offset = 0): Promise<WalletTransaction[]> {
+    return await db
+      .select()
+      .from(walletTransactions)
+      .where(eq(walletTransactions.walletId, walletId))
+      .orderBy(desc(walletTransactions.createdAt))
+      .limit(limit)
+      .offset(offset);
+  }
+
+  async createWalletTransaction(transaction: InsertWalletTransaction): Promise<WalletTransaction> {
+    const [newTransaction] = await db.insert(walletTransactions).values(transaction).returning();
+    return newTransaction;
+  }
+
+  // Helper to get or create wallet for a user
+  private async getOrCreateWallet(userId: string): Promise<Wallet> {
+    let wallet = await this.getWallet(userId);
+    if (!wallet) {
+      wallet = await this.createWallet({ userId, balance: 0, totalDeposited: 0, totalSpent: 0 });
+    }
+    return wallet;
+  }
+
+  // Wallet operations (atomic)
+  async addFunds(userId: string, amount: number, description: string, createdBy?: string, reference?: string): Promise<{ wallet: Wallet; transaction: WalletTransaction }> {
+    const wallet = await this.getOrCreateWallet(userId);
+    const newBalance = wallet.balance + amount;
+    const newTotalDeposited = wallet.totalDeposited + amount;
+
+    const updatedWallet = await this.updateWallet(wallet.id, {
+      balance: newBalance,
+      totalDeposited: newTotalDeposited
+    });
+
+    const transaction = await this.createWalletTransaction({
+      walletId: wallet.id,
+      type: 'deposit',
+      amount: amount,
+      balanceAfter: newBalance,
+      description,
+      createdBy,
+      reference
+    });
+
+    return { wallet: updatedWallet, transaction };
+  }
+
+  async chargeWallet(userId: string, amount: number, projectId: string, description: string): Promise<{ wallet: Wallet; transaction: WalletTransaction }> {
+    const wallet = await this.getOrCreateWallet(userId);
+    const newBalance = wallet.balance - amount;
+    const newTotalSpent = wallet.totalSpent + amount;
+
+    const updatedWallet = await this.updateWallet(wallet.id, {
+      balance: newBalance,
+      totalSpent: newTotalSpent
+    });
+
+    const transaction = await this.createWalletTransaction({
+      walletId: wallet.id,
+      type: 'charge',
+      amount: -amount,
+      balanceAfter: newBalance,
+      projectId,
+      description
+    });
+
+    return { wallet: updatedWallet, transaction };
+  }
+
+  async refundWallet(userId: string, amount: number, projectId: string, description: string, createdBy?: string): Promise<{ wallet: Wallet; transaction: WalletTransaction }> {
+    const wallet = await this.getOrCreateWallet(userId);
+    const newBalance = wallet.balance + amount;
+    const newTotalSpent = Math.max(0, wallet.totalSpent - amount);
+
+    const updatedWallet = await this.updateWallet(wallet.id, {
+      balance: newBalance,
+      totalSpent: newTotalSpent
+    });
+
+    const transaction = await this.createWalletTransaction({
+      walletId: wallet.id,
+      type: 'refund',
+      amount: amount,
+      balanceAfter: newBalance,
+      projectId,
+      description,
+      createdBy
+    });
+
+    return { wallet: updatedWallet, transaction };
+  }
+
+  async adjustBalance(userId: string, amount: number, description: string, createdBy: string): Promise<{ wallet: Wallet; transaction: WalletTransaction }> {
+    const wallet = await this.getOrCreateWallet(userId);
+    const newBalance = wallet.balance + amount;
+
+    const updatedWallet = await this.updateWallet(wallet.id, {
+      balance: newBalance,
+      totalDeposited: amount > 0 ? wallet.totalDeposited + amount : wallet.totalDeposited,
+      totalSpent: amount < 0 ? wallet.totalSpent + Math.abs(amount) : wallet.totalSpent
+    });
+
+    const transaction = await this.createWalletTransaction({
+      walletId: wallet.id,
+      type: 'admin_adjust',
+      amount: amount,
+      balanceAfter: newBalance,
+      description,
+      createdBy
+    });
+
+    return { wallet: updatedWallet, transaction };
+  }
+
+  // Wallet analytics
+  async getWalletStats(): Promise<{ totalDeposits: number; totalCharges: number; totalRefunds: number; totalBalance: number; walletCount: number }> {
+    const allWallets = await db.select().from(wallets);
+    
+    let totalDeposits = 0;
+    let totalBalance = 0;
+    let totalSpent = 0;
+    
+    for (const wallet of allWallets) {
+      totalDeposits += wallet.totalDeposited;
+      totalBalance += wallet.balance;
+      totalSpent += wallet.totalSpent;
+    }
+
+    // Calculate refunds from transactions
+    const refundTx = await db
+      .select({ total: sql<number>`COALESCE(SUM(amount), 0)` })
+      .from(walletTransactions)
+      .where(eq(walletTransactions.type, 'refund'));
+    
+    const totalRefunds = Number(refundTx[0]?.total) || 0;
+
+    return {
+      totalDeposits,
+      totalCharges: totalSpent,
+      totalRefunds,
+      totalBalance,
+      walletCount: allWallets.length
+    };
   }
 }
 
