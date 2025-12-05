@@ -923,8 +923,10 @@ export default function Dashboard() {
                               </TableCell>
                               <TableCell>
                                 <span className={
+                                  project.assignmentStatus === "Accepted" ? "text-emerald-600 font-medium" :
                                   project.assignmentStatus === "Completed" ? "text-emerald-600" :
                                   project.assignmentStatus === "In-Progress" ? "text-blue-600" :
+                                  project.assignmentStatus === "Change Order" ? "text-orange-600" :
                                   project.assignmentStatus === "Cancelled" ? "text-red-600" :
                                   "text-slate-600"
                                 }>
@@ -939,19 +941,55 @@ export default function Dashboard() {
                                     className="text-purple-600 border-purple-200 hover:bg-purple-50"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      // Chat functionality placeholder
                                       toast.info("Chat feature coming soon");
                                     }}
                                   >
                                     Chat
                                   </Button>
-                                  {project.status !== "Paid" && project.status !== "Completed" && (
+                                  {project.assignmentStatus === "Accepted" && (
+                                    <Button
+                                      size="sm"
+                                      className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                                      onClick={async (e) => {
+                                        e.stopPropagation();
+                                        try {
+                                          const res = await fetch(`/api/projects/${project.id}/submissions`);
+                                          if (res.ok) {
+                                            const data = await res.json();
+                                            const acceptedSubmission = data.submissions?.find((s: any) => s.status === "accepted");
+                                            if (acceptedSubmission && acceptedSubmission.files?.length > 0) {
+                                              acceptedSubmission.files.forEach((file: any) => {
+                                                const link = document.createElement('a');
+                                                link.href = file.fileUrl;
+                                                link.download = file.fileName;
+                                                link.target = '_blank';
+                                                document.body.appendChild(link);
+                                                link.click();
+                                                document.body.removeChild(link);
+                                              });
+                                              toast.success("Solution files downloaded!");
+                                            } else {
+                                              toast.info("No solution files available yet");
+                                            }
+                                          } else {
+                                            toast.error("Failed to fetch solution files");
+                                          }
+                                        } catch (error) {
+                                          console.error("Error downloading solution:", error);
+                                          toast.error("Error downloading solution");
+                                        }
+                                      }}
+                                      data-testid={`button-download-solution-${project.id}`}
+                                    >
+                                      <Download className="w-4 h-4 mr-1" /> Solution
+                                    </Button>
+                                  )}
+                                  {project.status !== "Paid" && project.status !== "Completed" && project.assignmentStatus !== "Accepted" && (
                                     <Button
                                       size="sm"
                                       className="bg-purple-600 hover:bg-purple-700 text-white"
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        // Pay now functionality placeholder
                                         toast.info("Payment feature coming soon");
                                       }}
                                     >
