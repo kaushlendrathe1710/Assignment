@@ -382,3 +382,46 @@ export const insertProjectPriceOverrideSchema = createInsertSchema(projectPriceO
 
 export type InsertProjectPriceOverride = z.infer<typeof insertProjectPriceOverrideSchema>;
 export type ProjectPriceOverride = typeof projectPriceOverrides.$inferSelect;
+
+// Wallets table - tracks student wallet balance
+export const wallets = pgTable("wallets", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").references(() => users.id).notNull().unique(),
+  balance: integer("balance").default(0).notNull(), // Balance in AED (can be negative if overdraft allowed)
+  totalDeposited: integer("total_deposited").default(0).notNull(), // Total money added
+  totalSpent: integer("total_spent").default(0).notNull(), // Total money spent on projects
+  currency: text("currency").default("AED").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertWalletSchema = createInsertSchema(wallets).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertWallet = z.infer<typeof insertWalletSchema>;
+export type Wallet = typeof wallets.$inferSelect;
+
+// Wallet Transactions table - immutable ledger of all wallet transactions
+export const walletTransactions = pgTable("wallet_transactions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  walletId: varchar("wallet_id").references(() => wallets.id).notNull(),
+  type: text("type").notNull(), // deposit, charge, refund, admin_adjust
+  amount: integer("amount").notNull(), // Positive for deposits/refunds, negative for charges
+  balanceAfter: integer("balance_after").notNull(), // Balance after this transaction
+  projectId: varchar("project_id").references(() => projects.id), // Linked project if applicable
+  reference: text("reference"), // External reference (payment ID, etc.)
+  description: text("description"), // Human-readable description
+  createdBy: varchar("created_by").references(() => users.id), // Who initiated (for admin adjustments)
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertWalletTransactionSchema = createInsertSchema(walletTransactions).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertWalletTransaction = z.infer<typeof insertWalletTransactionSchema>;
+export type WalletTransaction = typeof walletTransactions.$inferSelect;
