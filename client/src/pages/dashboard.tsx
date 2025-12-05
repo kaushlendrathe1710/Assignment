@@ -9,7 +9,8 @@ import {
   Plus, FileText, LogOut, Loader2, 
   FolderOpen, Download, FileDown, Edit, Trash2,
   LayoutTemplate, User, Clock, Sparkles, CreditCard, Crown, Search,
-  Briefcase, Send, Eye, Calendar, ChevronDown, ChevronRight, ArrowUpDown
+  Briefcase, Send, Eye, Calendar, ChevronDown, ChevronRight, ArrowUpDown,
+  Wallet, ArrowUpCircle, ArrowDownCircle, RefreshCw, TrendingUp, TrendingDown
 } from "lucide-react";
 import { toast } from "sonner";
 import { templates, TemplateConfig, allLayouts, LayoutType } from "@/lib/templates";
@@ -223,6 +224,28 @@ interface StudentPlanSubscriptionInfo {
   plan?: StudentPlan;
 }
 
+interface WalletInfo {
+  id: string;
+  balance: number;
+  totalDeposited: number;
+  totalSpent: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface WalletTransaction {
+  id: string;
+  walletId: string;
+  type: 'deposit' | 'charge' | 'refund' | 'admin_adjust';
+  amount: number;
+  balanceAfter: number;
+  projectId: string | null;
+  reference: string | null;
+  description: string | null;
+  createdBy: string | null;
+  createdAt: string;
+}
+
 export default function Dashboard() {
   const [_, setLocation] = useLocation();
   const [user, setUser] = useState<UserData | null>(null);
@@ -241,6 +264,9 @@ export default function Dashboard() {
   const [projectsExpanded, setProjectsExpanded] = useState(false);
   const [projectSortField, setProjectSortField] = useState<"assignmentId" | "deadline">("deadline");
   const [projectSortDir, setProjectSortDir] = useState<"asc" | "desc">("desc");
+  const [walletInfo, setWalletInfo] = useState<WalletInfo | null>(null);
+  const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>([]);
+  const [walletLoading, setWalletLoading] = useState(false);
 
   const filteredTemplates = useMemo(() => {
     return templates.filter(t => {
@@ -273,6 +299,7 @@ export default function Dashboard() {
     fetchPlans();
     fetchStudentPlanSubscription();
     fetchStudentPlans();
+    fetchWallet();
 
     // Check for tab query param
     const params = new URLSearchParams(window.location.search);
@@ -385,6 +412,22 @@ export default function Dashboard() {
     }
   };
 
+  const fetchWallet = async () => {
+    setWalletLoading(true);
+    try {
+      const response = await fetch("/api/wallet");
+      if (response.ok) {
+        const data = await response.json();
+        setWalletInfo(data.wallet);
+        setWalletTransactions(data.transactions);
+      }
+    } catch (error) {
+      console.error("Failed to fetch wallet:", error);
+    } finally {
+      setWalletLoading(false);
+    }
+  };
+
   const handleLogout = async () => {
     try {
       await fetch("/api/auth/logout", { method: "POST" });
@@ -457,6 +500,7 @@ export default function Dashboard() {
 
   const sidebarItems = [
     { id: "resumes", icon: FolderOpen, label: "My Resumes" },
+    { id: "wallet", icon: Wallet, label: "My Wallet" },
     { id: "downloads", icon: Download, label: "Downloads" },
     { id: "subscription", icon: CreditCard, label: "Subscription" },
     { id: "templates", icon: LayoutTemplate, label: "Templates" },
@@ -589,6 +633,7 @@ export default function Dashboard() {
                 {activeTab === "resumes" && "My Resumes"}
                 {activeTab === "projects-post" && "Post New Project"}
                 {activeTab === "projects-view" && "View Projects"}
+                {activeTab === "wallet" && "My Wallet"}
                 {activeTab === "downloads" && "Download Resumes"}
                 {activeTab === "subscription" && "My Subscription"}
                 {activeTab === "templates" && "Choose a Template"}
@@ -598,6 +643,7 @@ export default function Dashboard() {
                 {activeTab === "resumes" && `${resumes.length} resume${resumes.length !== 1 ? 's' : ''} created`}
                 {activeTab === "projects-post" && "Submit your assignment details"}
                 {activeTab === "projects-view" && `${projects.length} project${projects.length !== 1 ? 's' : ''} posted`}
+                {activeTab === "wallet" && "Track your balance and transaction history"}
                 {activeTab === "downloads" && "Download your resumes as PDF or Word"}
                 {activeTab === "subscription" && "Manage your subscription plan"}
                 {activeTab === "templates" && "400+ professional templates to choose from"}
@@ -920,6 +966,191 @@ export default function Dashboard() {
                       </TableBody>
                     </Table>
                   </div>
+                </CardContent>
+              </Card>
+            </>
+          )}
+
+          {activeTab === "wallet" && (
+            <>
+              {/* Wallet Summary Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                <Card className="bg-gradient-to-br from-emerald-500 to-green-600 text-white border-0">
+                  <CardContent className="p-6">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-emerald-100 text-sm font-medium">Current Balance</p>
+                        <p className="text-3xl font-bold mt-1">
+                          {walletInfo ? `${walletInfo.balance.toFixed(2)} AED` : "0.00 AED"}
+                        </p>
+                      </div>
+                      <div className="w-14 h-14 bg-white/20 rounded-2xl flex items-center justify-center">
+                        <Wallet className="w-7 h-7" />
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card className="bg-gradient-to-br from-blue-500 to-indigo-600 text-white border-0">
+                  <CardContent className="p-6">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-blue-100 text-sm font-medium">Total Deposited</p>
+                        <p className="text-3xl font-bold mt-1">
+                          {walletInfo ? `${walletInfo.totalDeposited.toFixed(2)} AED` : "0.00 AED"}
+                        </p>
+                      </div>
+                      <div className="w-14 h-14 bg-white/20 rounded-2xl flex items-center justify-center">
+                        <TrendingUp className="w-7 h-7" />
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card className="bg-gradient-to-br from-orange-500 to-red-500 text-white border-0">
+                  <CardContent className="p-6">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-orange-100 text-sm font-medium">Total Spent</p>
+                        <p className="text-3xl font-bold mt-1">
+                          {walletInfo ? `${walletInfo.totalSpent.toFixed(2)} AED` : "0.00 AED"}
+                        </p>
+                      </div>
+                      <div className="w-14 h-14 bg-white/20 rounded-2xl flex items-center justify-center">
+                        <TrendingDown className="w-7 h-7" />
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+
+              {/* Plan Info Banner */}
+              {studentPlanSubscription?.hasSubscription && studentPlanSubscription.plan && (
+                <Card className="bg-gradient-to-r from-purple-50 to-indigo-50 border-purple-200 mb-6">
+                  <CardContent className="p-4 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 bg-purple-100 rounded-lg flex items-center justify-center">
+                        <Crown className="w-5 h-5 text-purple-600" />
+                      </div>
+                      <div>
+                        <p className="font-semibold text-purple-900">{studentPlanSubscription.plan.name} Plan</p>
+                        <p className="text-sm text-purple-600">Your current pricing tier</p>
+                      </div>
+                    </div>
+                    <Button variant="outline" size="sm" className="border-purple-300 text-purple-700 hover:bg-purple-100" onClick={() => setActiveTab("subscription")}>
+                      View Plan Details
+                    </Button>
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* Transaction History */}
+              <Card className="bg-white">
+                <CardHeader className="flex flex-row items-center justify-between">
+                  <CardTitle className="flex items-center gap-2">
+                    <Clock className="w-5 h-5 text-primary" />
+                    Transaction History
+                  </CardTitle>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={fetchWallet}
+                    disabled={walletLoading}
+                  >
+                    <RefreshCw className={`w-4 h-4 mr-2 ${walletLoading ? "animate-spin" : ""}`} />
+                    Refresh
+                  </Button>
+                </CardHeader>
+                <CardContent>
+                  {walletLoading ? (
+                    <div className="flex items-center justify-center py-12">
+                      <Loader2 className="w-8 h-8 animate-spin text-primary" />
+                    </div>
+                  ) : walletTransactions.length === 0 ? (
+                    <div className="text-center py-12">
+                      <Wallet className="w-16 h-16 text-slate-300 mx-auto mb-4" />
+                      <h3 className="text-lg font-semibold text-slate-700 mb-2">No transactions yet</h3>
+                      <p className="text-slate-500">Your transaction history will appear here once you make your first transaction.</p>
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border overflow-hidden">
+                      <Table>
+                        <TableHeader>
+                          <TableRow className="bg-slate-50">
+                            <TableHead className="font-semibold">Type</TableHead>
+                            <TableHead className="font-semibold">Description</TableHead>
+                            <TableHead className="font-semibold text-right">Amount</TableHead>
+                            <TableHead className="font-semibold text-right">Balance After</TableHead>
+                            <TableHead className="font-semibold">Date</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {walletTransactions.map((tx) => (
+                            <TableRow key={tx.id} className="hover:bg-slate-50" data-testid={`row-transaction-${tx.id}`}>
+                              <TableCell>
+                                <div className="flex items-center gap-2">
+                                  {tx.type === 'deposit' && (
+                                    <div className="w-8 h-8 bg-emerald-100 rounded-full flex items-center justify-center">
+                                      <ArrowDownCircle className="w-4 h-4 text-emerald-600" />
+                                    </div>
+                                  )}
+                                  {tx.type === 'charge' && (
+                                    <div className="w-8 h-8 bg-red-100 rounded-full flex items-center justify-center">
+                                      <ArrowUpCircle className="w-4 h-4 text-red-600" />
+                                    </div>
+                                  )}
+                                  {tx.type === 'refund' && (
+                                    <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center">
+                                      <RefreshCw className="w-4 h-4 text-blue-600" />
+                                    </div>
+                                  )}
+                                  {tx.type === 'admin_adjust' && (
+                                    <div className="w-8 h-8 bg-purple-100 rounded-full flex items-center justify-center">
+                                      <Sparkles className="w-4 h-4 text-purple-600" />
+                                    </div>
+                                  )}
+                                  <Badge variant={
+                                    tx.type === 'deposit' ? 'default' :
+                                    tx.type === 'charge' ? 'destructive' :
+                                    tx.type === 'refund' ? 'secondary' :
+                                    'outline'
+                                  } className={
+                                    tx.type === 'deposit' ? 'bg-emerald-100 text-emerald-800' :
+                                    tx.type === 'charge' ? 'bg-red-100 text-red-800' :
+                                    tx.type === 'refund' ? 'bg-blue-100 text-blue-800' :
+                                    'bg-purple-100 text-purple-800'
+                                  }>
+                                    {tx.type === 'deposit' ? 'Deposit' :
+                                     tx.type === 'charge' ? 'Charge' :
+                                     tx.type === 'refund' ? 'Refund' :
+                                     'Adjustment'}
+                                  </Badge>
+                                </div>
+                              </TableCell>
+                              <TableCell className="text-slate-600 max-w-xs truncate">
+                                {tx.description || "-"}
+                              </TableCell>
+                              <TableCell className={`text-right font-semibold ${tx.amount >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                                {tx.amount >= 0 ? '+' : ''}{tx.amount.toFixed(2)} AED
+                              </TableCell>
+                              <TableCell className="text-right text-slate-600">
+                                {tx.balanceAfter.toFixed(2)} AED
+                              </TableCell>
+                              <TableCell className="text-slate-500 text-sm">
+                                {new Date(tx.createdAt).toLocaleString('en-US', {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  year: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit'
+                                })}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             </>
