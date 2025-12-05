@@ -1196,16 +1196,14 @@ export async function registerRoutes(
             );
             walletCharged = true;
             
-            // Update project payment status
+            // Update project: payment is paid AND auto-approve to broadcasted status
+            // When student has sufficient funds, project skips admin approval
             project = await storage.updateProject(project.id, {
-              paymentStatus: 'paid'
+              status: 'broadcasted' // Auto-approve: skip admin approval, make available for tutors (also marks as paid)
             });
           } else {
             insufficientFunds = true;
-            // Update project payment status to pending
-            project = await storage.updateProject(project.id, {
-              paymentStatus: 'pending'
-            });
+            // Project stays as Un-Paid - requires wallet funds or admin review
           }
         }
       }
@@ -1214,10 +1212,11 @@ export async function registerRoutes(
         project,
         walletCharged,
         insufficientFunds,
+        autoApproved: walletCharged, // Project is auto-approved when wallet is charged
         message: insufficientFunds 
           ? "Project created but wallet has insufficient funds. Please add funds to proceed."
           : walletCharged 
-            ? "Project created and payment deducted from wallet."
+            ? "Project posted and approved! Payment deducted from wallet. Tutors can now apply."
             : "Project created successfully."
       });
     } catch (error) {
@@ -2207,11 +2206,15 @@ export async function registerRoutes(
         return res.status(401).json({ error: "User not found" });
       }
 
-      // Only assigned tutor or admin can view submissions
+      // Assigned tutor, admin, or project owner (for completed projects) can view submissions
       const isAdmin = user.role === "admin" || user.role === "superadmin";
       const isAssignedTutor = user.role === "tutor" && project.assignedTo === user.id;
+      const isProjectOwner = project.userId === user.id;
       
-      if (!isAdmin && !isAssignedTutor) {
+      // Project owner can only view submissions if project is "Accepted" (completed by admin)
+      const canOwnerView = isProjectOwner && project.assignmentStatus === "Accepted";
+      
+      if (!isAdmin && !isAssignedTutor && !canOwnerView) {
         return res.status(403).json({ error: "Access denied" });
       }
 
@@ -2254,11 +2257,15 @@ export async function registerRoutes(
         return res.status(401).json({ error: "User not found" });
       }
 
-      // Only assigned tutor or admin can view submission files
+      // Assigned tutor, admin, or project owner (for completed projects) can view submission files
       const isAdmin = user.role === "admin" || user.role === "superadmin";
       const isAssignedTutor = user.role === "tutor" && project.assignedTo === user.id;
+      const isProjectOwner = project.userId === user.id;
       
-      if (!isAdmin && !isAssignedTutor) {
+      // Project owner can only view files if project is "Accepted" (completed by admin)
+      const canOwnerView = isProjectOwner && project.assignmentStatus === "Accepted";
+      
+      if (!isAdmin && !isAssignedTutor && !canOwnerView) {
         return res.status(403).json({ error: "Access denied" });
       }
 
