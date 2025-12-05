@@ -58,6 +58,7 @@ export default function PostProject() {
     subject: "",
     documentTypes: [] as string[],
     numberOfPages: 0,
+    numberOfWords: 0,
     englishLevel: "Basic",
     referencingStyle: "APA",
     deadline: "",
@@ -136,6 +137,7 @@ export default function PostProject() {
           subject: formData.subject,
           documentType: JSON.stringify(formData.documentTypes),
           numberOfPages: formData.numberOfPages,
+          numberOfWords: formData.numberOfWords,
           englishLevel: formData.englishLevel,
           referencingStyle: formData.referencingStyle,
           deadline: formData.deadline,
@@ -249,15 +251,34 @@ export default function PostProject() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div className="space-y-2">
-                  <Label htmlFor="pages">Number of Pages</Label>
+                  <Label htmlFor="words">Number of Words</Label>
+                  <Input
+                    id="words"
+                    type="number"
+                    min="0"
+                    placeholder="e.g., 1500"
+                    value={formData.numberOfWords || ""}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        numberOfWords: parseInt(e.target.value) || 0,
+                      })
+                    }
+                    data-testid="input-words"
+                  />
+                  <p className="text-xs text-slate-500">Required for Word documents</p>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="pages">Number of Pages/Slides</Label>
                   <Input
                     id="pages"
                     type="number"
                     min="0"
                     placeholder="0"
-                    value={formData.numberOfPages}
+                    value={formData.numberOfPages || ""}
                     onChange={(e) =>
                       setFormData({
                         ...formData,
@@ -266,6 +287,7 @@ export default function PostProject() {
                     }
                     data-testid="input-pages"
                   />
+                  <p className="text-xs text-slate-500">For PPT/slides</p>
                 </div>
 
                 <div className="space-y-2">
