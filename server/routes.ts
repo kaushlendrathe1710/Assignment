@@ -2869,6 +2869,236 @@ export async function registerRoutes(
     }
   });
 
+  // ========== WALLET ROUTES ==========
+
+  // Student: Get my wallet with balance and transactions
+  app.get("/api/wallet", async (req, res) => {
+    if (!req.session.userId) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    try {
+      let wallet = await storage.getWallet(req.session.userId);
+      
+      // Create wallet if it doesn't exist
+      if (!wallet) {
+        wallet = await storage.createWallet({
+          userId: req.session.userId,
+          balance: 0,
+          totalDeposited: 0,
+          totalSpent: 0
+        });
+      }
+
+      const transactions = await storage.getWalletTransactions(wallet.id, 20);
+      
+      res.json({
+        wallet: {
+          id: wallet.id,
+          balance: wallet.balance,
+          totalDeposited: wallet.totalDeposited,
+          totalSpent: wallet.totalSpent,
+          createdAt: wallet.createdAt,
+          updatedAt: wallet.updatedAt
+        },
+        transactions
+      });
+    } catch (error) {
+      console.error("Error fetching wallet:", error);
+      res.status(500).json({ error: "Failed to fetch wallet" });
+    }
+  });
+
+  // Student: Get wallet transaction history with pagination
+  app.get("/api/wallet/transactions", async (req, res) => {
+    if (!req.session.userId) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+
+    try {
+      const wallet = await storage.getWallet(req.session.userId);
+      if (!wallet) {
+        return res.json({ transactions: [], total: 0 });
+      }
+
+      const limit = parseInt(req.query.limit as string) || 50;
+      const offset = parseInt(req.query.offset as string) || 0;
+
+      const transactions = await storage.getWalletTransactions(wallet.id, limit, offset);
+      
+      res.json({ 
+        transactions,
+        pagination: {
+          limit,
+          offset,
+          hasMore: transactions.length === limit
+        }
+      });
+    } catch (error) {
+      console.error("Error fetching wallet transactions:", error);
+      res.status(500).json({ error: "Failed to fetch transactions" });
+    }
+  });
+
+  // Admin: Get all student wallets
+  app.get("/api/admin/wallets", requireAdmin, async (req, res) => {
+    try {
+      const wallets = await storage.getAllWallets();
+      res.json({ wallets });
+    } catch (error) {
+      console.error("Error fetching wallets:", error);
+      res.status(500).json({ error: "Failed to fetch wallets" });
+    }
+  });
+
+  // Admin: Get wallet stats/analytics
+  app.get("/api/admin/wallets/stats", requireAdmin, async (req, res) => {
+    try {
+      const stats = await storage.getWalletStats();
+      res.json(stats);
+    } catch (error) {
+      console.error("Error fetching wallet stats:", error);
+      res.status(500).json({ error: "Failed to fetch wallet stats" });
+    }
+  });
+
+  // Admin: Get specific user's wallet with transactions
+  app.get("/api/admin/wallets/:userId", requireAdmin, async (req, res) => {
+    try {
+      const user = await storage.getUser(req.params.userId);
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+
+      let wallet = await storage.getWallet(req.params.userId);
+      if (!wallet) {
+        wallet = await storage.createWallet({
+          userId: req.params.userId,
+          balance: 0,
+          totalDeposited: 0,
+          totalSpent: 0
+        });
+      }
+
+      const limit = parseInt(req.query.limit as string) || 50;
+      const offset = parseInt(req.query.offset as string) || 0;
+      const transactions = await storage.getWalletTransactions(wallet.id, limit, offset);
+
+      res.json({
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role
+        },
+        wallet,
+        transactions
+      });
+    } catch (error) {
+      console.error("Error fetching user wallet:", error);
+      res.status(500).json({ error: "Failed to fetch wallet" });
+    }
+  });
+
+  // Admin: Add funds to a user's wallet
+  app.post("/api/admin/wallets/:userId/add-funds", requireAdmin, async (req, res) => {
+    try {
+      const { amount, description, reference } = req.body;
+      
+      if (!amount || typeof amount !== 'number' || amount <= 0) {
+        return res.status(400).json({ error: "Amount must be a positive number" });
+      }
+
+      if (!description) {
+        return res.status(400).json({ error: "Description is required" });
+      }
+
+      const result = await storage.addFunds(
+        req.params.userId,
+        amount,
+        description,
+        req.session.userId,
+        reference
+      );
+
+      res.json({
+        success: true,
+        wallet: result.wallet,
+        transaction: result.transaction
+      });
+    } catch (error) {
+      console.error("Error adding funds:", error);
+      res.status(500).json({ error: "Failed to add funds" });
+    }
+  });
+
+  // Admin: Adjust wallet balance (add or deduct)
+  app.post("/api/admin/wallets/:userId/adjust", requireAdmin, async (req, res) => {
+    try {
+      const { amount, description } = req.body;
+      
+      if (typeof amount !== 'number' || amount === 0) {
+        return res.status(400).json({ error: "Amount must be a non-zero number" });
+      }
+
+      if (!description) {
+        return res.status(400).json({ error: "Description is required" });
+      }
+
+      const result = await storage.adjustBalance(
+        req.params.userId,
+        amount,
+        description,
+        req.session.userId!
+      );
+
+      res.json({
+        success: true,
+        wallet: result.wallet,
+        transaction: result.transaction
+      });
+    } catch (error) {
+      console.error("Error adjusting balance:", error);
+      res.status(500).json({ error: "Failed to adjust balance" });
+    }
+  });
+
+  // Admin: Refund a project charge
+  app.post("/api/admin/wallets/:userId/refund", requireAdmin, async (req, res) => {
+    try {
+      const { amount, projectId, description } = req.body;
+      
+      if (!amount || typeof amount !== 'number' || amount <= 0) {
+        return res.status(400).json({ error: "Amount must be a positive number" });
+      }
+
+      if (!projectId) {
+        return res.status(400).json({ error: "Project ID is required" });
+      }
+
+      if (!description) {
+        return res.status(400).json({ error: "Description is required" });
+      }
+
+      const result = await storage.refundWallet(
+        req.params.userId,
+        amount,
+        projectId,
+        description,
+        req.session.userId
+      );
+
+      res.json({
+        success: true,
+        wallet: result.wallet,
+        transaction: result.transaction
+      });
+    } catch (error) {
+      console.error("Error processing refund:", error);
+      res.status(500).json({ error: "Failed to process refund" });
+    }
+  });
+
   // Cleanup expired OTPs periodically (run every hour)
   setInterval(async () => {
     try {
