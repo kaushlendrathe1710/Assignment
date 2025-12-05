@@ -1,6 +1,7 @@
 import { 
   users, otpCodes, resumes, subscriptionPlans, userSubscriptions, downloadHistory, projects, projectFiles, projectApplications,
   solutionSubmissions, solutionFiles, studentPlans, planPricingRates, planDiscounts, studentPlanSubscriptions, projectPriceOverrides,
+  pricingConfig,
   type User, type InsertUser, type OtpCode, type InsertOtpCode, type Resume, type InsertResume,
   type SubscriptionPlan, type InsertSubscriptionPlan, type UserSubscription, type InsertUserSubscription,
   type DownloadHistory, type InsertDownloadHistory, type Project, type InsertProject, type ProjectFile, type InsertProjectFile,
@@ -8,7 +9,7 @@ import {
   type SolutionSubmission, type InsertSolutionSubmission, type SolutionFile, type InsertSolutionFile,
   type StudentPlan, type InsertStudentPlan, type PlanPricingRate, type InsertPlanPricingRate,
   type PlanDiscount, type InsertPlanDiscount, type StudentPlanSubscription, type InsertStudentPlanSubscription,
-  type ProjectPriceOverride, type InsertProjectPriceOverride
+  type ProjectPriceOverride, type InsertProjectPriceOverride, type PricingConfig, type InsertPricingConfig
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, gt, sql, desc, isNull } from "drizzle-orm";
@@ -165,9 +166,14 @@ export interface IStorage {
   createProjectPriceOverride(override: InsertProjectPriceOverride): Promise<ProjectPriceOverride>;
   deleteProjectPriceOverride(id: string): Promise<void>;
 
-  // Pricing calculation
-  previewProjectPrice(planId: string, documentTypes: string | string[], numberOfPages: number, numberOfSlides?: number): Promise<{ total: number; breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean }[]; requiresAdminApproval: boolean }>;
-  calculateProjectPrice(projectId: string, planId: string): Promise<{ total: number; breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean }[]; requiresAdminApproval: boolean }>;
+  // Pricing Config methods
+  getPricingConfig(): Promise<Record<string, number>>;
+  updatePricingConfig(key: string, value: number): Promise<PricingConfig>;
+  getAllPricingConfigs(): Promise<PricingConfig[]>;
+
+  // Pricing calculation (word-based)
+  previewProjectPrice(planId: string, documentTypes: string | string[], numberOfWords: number, numberOfPages: number, numberOfSlides?: number): Promise<{ total: number; breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean; minApplied?: boolean }[]; requiresAdminApproval: boolean }>;
+  calculateProjectPrice(projectId: string, planId: string): Promise<{ total: number; breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean; minApplied?: boolean }[]; requiresAdminApproval: boolean }>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -1167,47 +1173,143 @@ export class DatabaseStorage implements IStorage {
     await db.delete(projectPriceOverrides).where(eq(projectPriceOverrides.id, id));
   }
 
-  // Shared pricing calculation logic
-  private calculatePriceFromRates(
+  // Pricing Config methods
+  async getPricingConfig(): Promise<Record<string, number>> {
+    const configs = await db.select().from(pricingConfig);
+    const result: Record<string, number> = {};
+    for (const c of configs) {
+      result[c.configKey] = c.configValue;
+    }
+    return result;
+  }
+
+  async updatePricingConfig(key: string, value: number): Promise<PricingConfig> {
+    const [updated] = await db
+      .update(pricingConfig)
+      .set({ configValue: value, updatedAt: new Date() })
+      .where(eq(pricingConfig.configKey, key))
+      .returning();
+    
+    if (!updated) {
+      const [created] = await db.insert(pricingConfig).values({ configKey: key, configValue: value }).returning();
+      return created;
+    }
+    return updated;
+  }
+
+  async getAllPricingConfigs(): Promise<PricingConfig[]> {
+    return await db.select().from(pricingConfig);
+  }
+
+  // Word-based pricing calculation
+  // Rules:
+  // 1. If words ≤ min_word_threshold (700) OR pages ≤ min_page_threshold (2) → flat min_payment (100 AED)
+  // 2. For Word docs above threshold: basePrice for ≤1000 words, then additionalRate per 100 words over 1000
+  // 3. For PPT: minimum min_ppt_payment (100 AED), then slide-based pricing
+  // 4. Excel/Misc: requires admin approval
+  private calculateWordBasedPrice(
     documentType: string,
+    numberOfWords: number,
     numberOfPages: number,
+    numberOfSlides: number,
     rates: PlanPricingRate[],
+    config: Record<string, number>,
     overrides: ProjectPriceOverride[] = []
-  ): { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean } {
+  ): { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean; minApplied?: boolean } {
     const normalizedType = documentType.toLowerCase().replace(/[^a-z]/g, '');
     
     const rate = rates.find(r => {
       const rateType = r.documentType.toLowerCase().replace(/[^a-z]/g, '');
       return rateType === normalizedType || 
-             (normalizedType === 'word' && rateType === 'report') ||
+             (normalizedType === 'word' && rateType === 'word') ||
              (normalizedType === 'powerpoint' && rateType === 'ppt');
     });
 
-    const override = overrides.find(o => o.documentType === documentType);
+    const override = overrides.find(o => {
+      const oType = (o.documentType || '').toLowerCase().replace(/[^a-z]/g, '');
+      return oType === normalizedType;
+    });
+
+    // Get config values with defaults
+    const minWordThreshold = config['min_word_threshold'] || 700;
+    const minPageThreshold = config['min_page_threshold'] || 2;
+    const minPayment = config['min_payment'] || 100;
+    const minPptPayment = config['min_ppt_payment'] || 100;
+    const wordBaseThreshold = config['word_base_threshold'] || 1000;
 
     let quantity = 0;
     let rateValue: number | null = null;
     let subtotal: number | null = null;
     let needsApproval = false;
+    let minApplied = false;
 
-    if (normalizedType === 'word' || normalizedType === 'report') {
-      quantity = numberOfPages;
-    } else if (normalizedType === 'ppt' || normalizedType === 'powerpoint') {
-      quantity = numberOfPages; // For PPT, numberOfPages represents slides
-    } else {
-      quantity = 1; // For Excel and Miscellaneous
-    }
-
+    // Handle override first
     if (override) {
+      if (normalizedType === 'word') {
+        quantity = numberOfWords;
+      } else if (normalizedType === 'ppt' || normalizedType === 'powerpoint') {
+        quantity = numberOfSlides;
+      } else {
+        quantity = 1;
+      }
       rateValue = override.overrideAmount;
       subtotal = override.overrideAmount;
-    } else if (rate) {
-      if (rate.requiresAdminApproval || rate.ratePerUnit === null) {
-        needsApproval = true;
+      return { documentType, quantity, rate: rateValue, subtotal, requiresApproval: false };
+    }
+
+    if (normalizedType === 'word') {
+      quantity = numberOfWords;
+      
+      // Check if below minimum threshold
+      if (numberOfWords <= minWordThreshold || numberOfPages <= minPageThreshold) {
+        subtotal = minPayment;
+        rateValue = minPayment;
+        minApplied = true;
+      } else if (rate) {
+        if (rate.requiresAdminApproval) {
+          needsApproval = true;
+        } else {
+          const basePrice = rate.basePrice || 0;
+          const additionalRate = rate.additionalRate || 0;
+          
+          if (numberOfWords <= wordBaseThreshold) {
+            subtotal = basePrice;
+            rateValue = basePrice;
+          } else {
+            // Calculate additional 100-word blocks over 1000
+            const extraWords = numberOfWords - wordBaseThreshold;
+            const extra100Blocks = Math.ceil(extraWords / 100);
+            subtotal = basePrice + (extra100Blocks * additionalRate);
+            rateValue = additionalRate; // Rate per 100 words
+          }
+        }
       } else {
-        rateValue = rate.ratePerUnit;
-        subtotal = quantity * rateValue;
+        needsApproval = true;
       }
+    } else if (normalizedType === 'ppt' || normalizedType === 'powerpoint') {
+      quantity = numberOfSlides;
+      
+      if (rate) {
+        if (rate.requiresAdminApproval) {
+          needsApproval = true;
+        } else {
+          // PPT pricing: use slide-based pricing with minimum
+          const slideRate = rate.ratePerUnit || 0;
+          const calculatedPrice = numberOfSlides * slideRate;
+          subtotal = Math.max(calculatedPrice, minPptPayment);
+          rateValue = slideRate;
+          minApplied = subtotal === minPptPayment && calculatedPrice < minPptPayment;
+        }
+      } else {
+        // No rate defined, apply minimum
+        subtotal = minPptPayment;
+        rateValue = null;
+        minApplied = true;
+      }
+    } else {
+      // Excel, Miscellaneous - always require admin approval
+      quantity = 1;
+      needsApproval = true;
     }
 
     return {
@@ -1215,17 +1317,19 @@ export class DatabaseStorage implements IStorage {
       quantity,
       rate: rateValue,
       subtotal,
-      requiresApproval: needsApproval
+      requiresApproval: needsApproval,
+      minApplied
     };
   }
 
   // Preview pricing for document types without creating a project
-  async previewProjectPrice(planId: string, documentTypes: string | string[], numberOfPages: number, numberOfSlides?: number): Promise<{
+  async previewProjectPrice(planId: string, documentTypes: string | string[], numberOfWords: number, numberOfPages: number, numberOfSlides?: number): Promise<{
     total: number;
-    breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean }[];
+    breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean; minApplied?: boolean }[];
     requiresAdminApproval: boolean;
   }> {
     const rates = await this.getPlanPricingRates(planId);
+    const config = await this.getPricingConfig();
     
     // Parse document types (can be a JSON string array or a single string)
     let docTypes: string[] = [];
@@ -1241,21 +1345,17 @@ export class DatabaseStorage implements IStorage {
     
     let total = 0;
     let requiresAdminApproval = false;
-    const breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean }[] = [];
+    const breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean; minApplied?: boolean }[] = [];
 
     for (const docType of docTypes) {
-      const normalizedType = docType.toLowerCase().replace(/[^a-z]/g, '');
-      // Use pages for Word, slides for PPT, 1 for Excel/Misc
-      let quantity = 0;
-      if (normalizedType === 'word' || normalizedType === 'report') {
-        quantity = numberOfPages;
-      } else if (normalizedType === 'ppt' || normalizedType === 'powerpoint') {
-        quantity = numberOfSlides || numberOfPages; // Use slides if provided, otherwise pages
-      } else {
-        quantity = 1;
-      }
-      
-      const result = this.calculatePriceFromRates(docType, quantity, rates);
+      const result = this.calculateWordBasedPrice(
+        docType, 
+        numberOfWords, 
+        numberOfPages, 
+        numberOfSlides || 0, 
+        rates, 
+        config
+      );
       
       if (result.subtotal) {
         total += result.subtotal;
@@ -1273,7 +1373,7 @@ export class DatabaseStorage implements IStorage {
   // Pricing calculation for existing project
   async calculateProjectPrice(projectId: string, planId: string): Promise<{
     total: number;
-    breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean }[];
+    breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean; minApplied?: boolean }[];
     requiresAdminApproval: boolean;
   }> {
     const project = await this.getProject(projectId);
@@ -1282,11 +1382,12 @@ export class DatabaseStorage implements IStorage {
     }
 
     const rates = await this.getPlanPricingRates(planId);
+    const config = await this.getPricingConfig();
     const overrides = await this.getProjectPriceOverrides(projectId);
     
     let total = 0;
     let requiresAdminApproval = false;
-    const breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean }[] = [];
+    const breakdown: { documentType: string; quantity: number; rate: number | null; subtotal: number | null; requiresApproval: boolean; minApplied?: boolean }[] = [];
 
     // Parse document types from project
     let documentTypes: string[] = [];
@@ -1297,10 +1398,13 @@ export class DatabaseStorage implements IStorage {
     }
 
     for (const docType of documentTypes) {
-      const result = this.calculatePriceFromRates(
+      const result = this.calculateWordBasedPrice(
         docType, 
-        project.numberOfPages || 0, 
+        project.numberOfWords || 0,
+        project.numberOfPages || 0,
+        project.numberOfSlides || 0,
         rates, 
+        config,
         overrides
       );
       

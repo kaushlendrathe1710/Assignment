@@ -845,7 +845,8 @@ export async function registerRoutes(
         id: p.id,
         name: p.name,
         description: p.description,
-        monthlyFee: p.monthlyFee,
+        basePrice: p.basePrice,
+        currency: p.currency,
         validityDays: p.validityDays,
         isActive: p.isActive,
       }))});
@@ -1112,6 +1113,8 @@ export async function registerRoutes(
         subject: z.string().min(1, "Subject is required"),
         documentType: z.string().min(1, "Document type is required"),
         numberOfPages: z.number().int().min(0, "Pages cannot be negative").default(0),
+        numberOfWords: z.number().int().min(0, "Words cannot be negative").default(0),
+        numberOfSlides: z.number().int().min(0, "Slides cannot be negative").optional(),
         englishLevel: z.enum(["Basic", "Intermediate", "Advanced", "Native"]).default("Basic"),
         referencingStyle: z.enum(["APA", "MLA", "Harvard", "Chicago", "IEEE", "Vancouver", "Oxford", "Other"]).default("APA"),
         deadline: z.string().refine((date) => new Date(date) >= new Date(new Date().toDateString()), {
@@ -1138,6 +1141,8 @@ export async function registerRoutes(
         subject: projectData.subject,
         documentType: projectData.documentType,
         numberOfPages: projectData.numberOfPages,
+        numberOfWords: projectData.numberOfWords,
+        numberOfSlides: projectData.numberOfSlides || 0,
         englishLevel: projectData.englishLevel,
         referencingStyle: projectData.referencingStyle,
         deadline: new Date(projectData.deadline),
@@ -1194,6 +1199,7 @@ export async function registerRoutes(
     try {
       const previewData = z.object({
         documentType: z.string().min(1, "Document type is required"), // Can be JSON array or single type
+        numberOfWords: z.number().int().min(0).default(0),
         numberOfPages: z.number().int().min(0).default(0),
         numberOfSlides: z.number().int().min(0).optional(),
       }).parse(req.body);
@@ -1208,10 +1214,11 @@ export async function registerRoutes(
         });
       }
 
-      // Use the shared pricing calculation method (supports multi-doc)
+      // Use the shared pricing calculation method (word-based, supports multi-doc)
       const pricing = await storage.previewProjectPrice(
         studentPlanSub.planId,
         previewData.documentType,
+        previewData.numberOfWords,
         previewData.numberOfPages,
         previewData.numberOfSlides
       );
@@ -2509,6 +2516,9 @@ export async function registerRoutes(
         documentType: z.string().min(1).optional(),
         unit: z.string().min(1).optional(),
         ratePerUnit: z.number().nullable().optional(),
+        basePrice: z.number().nullable().optional(),
+        additionalRate: z.number().nullable().optional(),
+        minPayment: z.number().nullable().optional(),
         requiresAdminApproval: z.boolean().optional()
       });
 
@@ -2532,6 +2542,39 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error deleting pricing rate:", error);
       res.status(500).json({ error: "Failed to delete pricing rate" });
+    }
+  });
+
+  // ============= PRICING CONFIG ROUTES =============
+
+  // Get all pricing config values
+  app.get("/api/admin/pricing-config", requireAdmin, async (req, res) => {
+    try {
+      const config = await storage.getPricingConfig();
+      const allConfigs = await storage.getAllPricingConfigs();
+      res.json({ config, allConfigs });
+    } catch (error) {
+      console.error("Error fetching pricing config:", error);
+      res.status(500).json({ error: "Failed to fetch pricing config" });
+    }
+  });
+
+  // Update a pricing config value
+  app.patch("/api/admin/pricing-config/:key", requireSuperAdmin, async (req, res) => {
+    try {
+      const configSchema = z.object({
+        value: z.number().int().min(0, "Value must be a non-negative integer")
+      });
+
+      const { value } = configSchema.parse(req.body);
+      const updated = await storage.updatePricingConfig(req.params.key, value);
+      res.json({ config: updated });
+    } catch (error) {
+      console.error("Error updating pricing config:", error);
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: "Failed to update pricing config" });
     }
   });
 
@@ -2647,7 +2690,8 @@ export async function registerRoutes(
           id: subWithPlan.plan.id,
           name: subWithPlan.plan.name,
           description: subWithPlan.plan.description,
-          monthlyFee: subWithPlan.plan.monthlyFee,
+          basePrice: subWithPlan.plan.basePrice,
+          currency: subWithPlan.plan.currency,
           validityDays: subWithPlan.plan.validityDays,
         }
       });
