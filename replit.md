@@ -76,7 +76,8 @@ Preferred communication style: Simple, everyday language.
 - **solution_submissions**: Tracks tutor submission attempts with version, status (pending_review/accepted/rejected), rejection reason
 - **solution_files**: Files attached to each solution submission
 - **student_plans**: Tiered subscription plans for project pricing (Basic, Standard, Premium)
-- **plan_pricing_rates**: Per-document-type pricing rates per plan (Word/PPT per page, Excel/Misc require admin approval)
+- **plan_pricing_rates**: Per-document-type pricing rates per plan with word-based pricing (basePrice for base words, additionalRate per 100 words, minPayment for thresholds)
+- **pricing_config**: Global pricing thresholds (min_word_threshold=700, min_page_threshold=2, min_payment=100, min_ppt_payment=100, word_base_threshold=1000)
 - **plan_discounts**: Percentage or fixed discounts applicable to student plans
 - **student_plan_subscriptions**: Links students to their active pricing plans
 - **project_price_overrides**: Admin-set manual pricing for specific projects
