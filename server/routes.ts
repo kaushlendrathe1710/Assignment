@@ -856,6 +856,39 @@ export async function registerRoutes(
     }
   });
 
+  // Get student plans with pricing rates (public for homepage display)
+  app.get("/api/student-plans/with-rates", async (req, res) => {
+    try {
+      const plans = await storage.getActiveStudentPlans();
+      const plansWithRates = await Promise.all(
+        plans.map(async (plan) => {
+          const rates = await storage.getPlanPricingRates(plan.id);
+          return {
+            id: plan.id,
+            name: plan.name,
+            description: plan.description,
+            basePrice: plan.basePrice,
+            currency: plan.currency,
+            validityDays: plan.validityDays,
+            sortOrder: plan.sortOrder,
+            rates: rates.map(r => ({
+              documentType: r.documentType,
+              ratePerUnit: r.ratePerUnit,
+              basePrice: r.basePrice,
+              additionalRate: r.additionalRate,
+              minPayment: r.minPayment,
+              requiresAdminApproval: r.requiresAdminApproval,
+            })),
+          };
+        })
+      );
+      res.json({ plans: plansWithRates });
+    } catch (error) {
+      console.error("Error fetching student plans with rates:", error);
+      res.status(500).json({ error: "Failed to fetch student plans" });
+    }
+  });
+
   // Get current user's subscription status
   app.get("/api/subscription", async (req, res) => {
     if (!req.session.userId) {

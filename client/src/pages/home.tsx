@@ -19,11 +19,77 @@ import {
   MessageSquare,
   Award,
   TrendingUp,
-  LogIn
+  LogIn,
+  Loader2
 } from "lucide-react";
 import { motion } from "framer-motion";
+import { useEffect, useState } from "react";
+
+interface PlanRate {
+  documentType: string;
+  ratePerUnit: number | null;
+  basePrice: number | null;
+  additionalRate: number | null;
+  minPayment: number | null;
+  requiresAdminApproval: boolean;
+}
+
+interface StudentPlan {
+  id: string;
+  name: string;
+  description: string;
+  basePrice: number;
+  currency: string;
+  validityDays: number;
+  sortOrder: number;
+  rates: PlanRate[];
+}
 
 export default function Home() {
+  const [plans, setPlans] = useState<StudentPlan[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch("/api/student-plans/with-rates")
+      .then(res => res.json())
+      .then(data => {
+        if (data.plans) {
+          setPlans(data.plans.sort((a: StudentPlan, b: StudentPlan) => a.sortOrder - b.sortOrder));
+        }
+        setLoading(false);
+      })
+      .catch(() => setLoading(false));
+  }, []);
+
+  const getPlanFeatures = (planName: string): string[] => {
+    switch (planName.toLowerCase()) {
+      case 'basic':
+        return ["Word & PDF Documents", "Standard Delivery", "Email Support", "1 Revision Included"];
+      case 'standard':
+        return ["All Document Types", "Priority Delivery", "Chat Support", "3 Revisions Included", "Dedicated Tutor Pool"];
+      case 'premium':
+        return ["All Document Types", "Express Delivery", "24/7 Priority Support", "Unlimited Revisions", "Top-Rated Tutors", "Quality Guarantee"];
+      default:
+        return ["Standard Features"];
+    }
+  };
+
+  const getReportRate = (plan: StudentPlan): string => {
+    const reportRate = plan.rates.find(r => r.documentType === 'report');
+    if (reportRate && reportRate.ratePerUnit) {
+      return reportRate.ratePerUnit.toString();
+    }
+    return "Contact";
+  };
+
+  const getPptRate = (plan: StudentPlan): string => {
+    const pptRate = plan.rates.find(r => r.documentType === 'ppt');
+    if (pptRate && pptRate.ratePerUnit) {
+      return pptRate.ratePerUnit.toString();
+    }
+    return "Contact";
+  };
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white font-sans overflow-hidden">
       {/* Navigation */}
@@ -469,78 +535,66 @@ export default function Home() {
               </motion.p>
             </div>
             
-            <div className="grid md:grid-cols-3 gap-8 max-w-5xl mx-auto">
-              {[
-                { 
-                  name: "Basic", 
-                  price: "0.05",
-                  unit: "per word",
-                  desc: "Perfect for occasional assignments",
-                  features: ["Word & PDF Documents", "Standard Delivery", "Email Support", "1 Revision Included"],
-                  popular: false,
-                  gradient: "from-slate-100 to-slate-50",
-                  buttonClass: "bg-slate-900 hover:bg-slate-800"
-                },
-                { 
-                  name: "Standard", 
-                  price: "0.08",
-                  unit: "per word",
-                  desc: "Best value for regular students",
-                  features: ["All Document Types", "Priority Delivery", "Chat Support", "3 Revisions Included", "Dedicated Tutor Pool"],
-                  popular: true,
-                  gradient: "from-violet-600 to-indigo-600",
-                  buttonClass: "bg-white text-violet-600 hover:bg-violet-50"
-                },
-                { 
-                  name: "Premium", 
-                  price: "0.12",
-                  unit: "per word",
-                  desc: "For complex academic projects",
-                  features: ["All Document Types", "Express Delivery", "24/7 Priority Support", "Unlimited Revisions", "Top-Rated Tutors", "Quality Guarantee"],
-                  popular: false,
-                  gradient: "from-slate-100 to-slate-50",
-                  buttonClass: "bg-slate-900 hover:bg-slate-800"
-                },
-              ].map((plan, i) => (
-                <motion.div 
-                  key={i}
-                  initial={{ opacity: 0, y: 30 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ delay: i * 0.15 }}
-                  className={`relative ${plan.popular ? 'md:-mt-4 md:mb-4' : ''}`}
-                >
-                  {plan.popular && (
-                    <div className="absolute -top-4 left-1/2 -translate-x-1/2 px-4 py-1 bg-gradient-to-r from-amber-400 to-orange-400 text-white text-sm font-bold rounded-full shadow-lg">
-                      Most Popular
-                    </div>
-                  )}
-                  <Card className={`h-full ${plan.popular ? 'bg-gradient-to-br ' + plan.gradient + ' text-white border-0 shadow-2xl shadow-violet-500/30' : 'bg-white border-slate-200 shadow-lg'}`}>
-                    <CardContent className="p-8">
-                      <h3 className={`text-2xl font-bold mb-2 ${plan.popular ? 'text-white' : 'text-slate-900'}`}>{plan.name}</h3>
-                      <p className={`text-sm mb-6 ${plan.popular ? 'text-violet-200' : 'text-slate-500'}`}>{plan.desc}</p>
-                      <div className="mb-6">
-                        <span className={`text-5xl font-bold ${plan.popular ? 'text-white' : 'text-slate-900'}`}>{plan.price}</span>
-                        <span className={`text-sm ml-1 ${plan.popular ? 'text-violet-200' : 'text-slate-500'}`}>AED {plan.unit}</span>
-                      </div>
-                      <ul className="space-y-3 mb-8">
-                        {plan.features.map((feature, j) => (
-                          <li key={j} className="flex items-center gap-3">
-                            <CheckCircle className={`w-5 h-5 flex-shrink-0 ${plan.popular ? 'text-emerald-300' : 'text-emerald-500'}`} />
-                            <span className={`text-sm ${plan.popular ? 'text-violet-100' : 'text-slate-600'}`}>{feature}</span>
-                          </li>
-                        ))}
-                      </ul>
-                      <Link href="/login">
-                        <Button className={`w-full h-12 rounded-full font-semibold ${plan.buttonClass}`} data-testid={`button-plan-${plan.name.toLowerCase()}`}>
-                          Get Started
-                        </Button>
-                      </Link>
-                    </CardContent>
-                  </Card>
-                </motion.div>
-              ))}
-            </div>
+            {loading ? (
+              <div className="flex justify-center py-12">
+                <Loader2 className="w-8 h-8 animate-spin text-violet-600" />
+              </div>
+            ) : (
+              <div className="grid md:grid-cols-3 gap-8 max-w-5xl mx-auto">
+                {plans.map((plan, i) => {
+                  const isPopular = plan.name.toLowerCase() === 'standard';
+                  const reportRate = getReportRate(plan);
+                  const pptRate = getPptRate(plan);
+                  const features = getPlanFeatures(plan.name);
+                  
+                  return (
+                    <motion.div 
+                      key={plan.id}
+                      initial={{ opacity: 0, y: 30 }}
+                      whileInView={{ opacity: 1, y: 0 }}
+                      viewport={{ once: true }}
+                      transition={{ delay: i * 0.15 }}
+                      className={`relative ${isPopular ? 'md:-mt-4 md:mb-4' : ''}`}
+                    >
+                      {isPopular && (
+                        <div className="absolute -top-4 left-1/2 -translate-x-1/2 px-4 py-1 bg-gradient-to-r from-amber-400 to-orange-400 text-white text-sm font-bold rounded-full shadow-lg">
+                          Most Popular
+                        </div>
+                      )}
+                      <Card className={`h-full ${isPopular ? 'bg-gradient-to-br from-violet-600 to-indigo-600 text-white border-0 shadow-2xl shadow-violet-500/30' : 'bg-white border-slate-200 shadow-lg'}`}>
+                        <CardContent className="p-8">
+                          <h3 className={`text-2xl font-bold mb-2 ${isPopular ? 'text-white' : 'text-slate-900'}`}>{plan.name}</h3>
+                          <p className={`text-sm mb-6 ${isPopular ? 'text-violet-200' : 'text-slate-500'}`}>{plan.description}</p>
+                          <div className="mb-2">
+                            <span className={`text-5xl font-bold ${isPopular ? 'text-white' : 'text-slate-900'}`}>{reportRate}</span>
+                            <span className={`text-sm ml-1 ${isPopular ? 'text-violet-200' : 'text-slate-500'}`}>AED / 100 words</span>
+                          </div>
+                          <p className={`text-xs mb-6 ${isPopular ? 'text-violet-300' : 'text-slate-400'}`}>
+                            PPT: {pptRate} AED per slide
+                          </p>
+                          <ul className="space-y-3 mb-8">
+                            {features.map((feature, j) => (
+                              <li key={j} className="flex items-center gap-3">
+                                <CheckCircle className={`w-5 h-5 flex-shrink-0 ${isPopular ? 'text-emerald-300' : 'text-emerald-500'}`} />
+                                <span className={`text-sm ${isPopular ? 'text-violet-100' : 'text-slate-600'}`}>{feature}</span>
+                              </li>
+                            ))}
+                          </ul>
+                          <Link href="/login">
+                            <Button 
+                              className={`w-full h-12 rounded-full font-semibold ${isPopular ? 'bg-white text-violet-600 hover:bg-violet-50' : 'bg-slate-900 hover:bg-slate-800'}`} 
+                              data-testid={`button-plan-${plan.name.toLowerCase()}`}
+                            >
+                              Get Started
+                            </Button>
+                          </Link>
+                        </CardContent>
+                      </Card>
+                    </motion.div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </section>
 
