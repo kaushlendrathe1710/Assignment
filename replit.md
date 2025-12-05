@@ -1,10 +1,15 @@
-# ResuMake - Professional Resume Builder
+# AssignPro - Academic Assignment Management Platform
 
 ## Overview
 
-ResuMake is a full-stack web application that enables users to create professional resumes quickly without requiring login credentials. The application features a modern React-based frontend with multiple customizable templates, a Node.js/Express backend, and PostgreSQL database for data persistence. Users can build resumes using a form-based interface, preview them in real-time, export to PDF or Word formats, and manage their resume library through an authenticated dashboard.
+AssignPro is a full-stack web application that connects students with expert tutors for academic assignment help. The platform features three user types: Students who post assignments, Tutors who complete them, and Admins who manage the workflow. The application includes word-based dynamic pricing, a student wallet system for payments, and auto-approval workflow for projects with sufficient balance.
 
-The application includes a tiered subscription system that controls features like download limits, watermarks, and Word export capabilities. It also provides comprehensive admin and super admin dashboards for user management, subscription plan configuration, and analytics.
+Key features:
+- **Student Dashboard**: Post projects, track progress, manage wallet, download completed solutions
+- **Tutor Dashboard**: Browse available projects, apply for assignments, submit solutions
+- **Admin Dashboard**: Manage users, approve projects, configure pricing plans, review submissions
+- **Wallet System**: Pre-paid balance for seamless payments with transaction history
+- **Auto-Approval**: Projects with sufficient wallet balance skip admin approval and go directly to tutors
 
 ## User Preferences
 
