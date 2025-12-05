@@ -11,7 +11,7 @@ import {
   LayoutDashboard, Settings, Shield, Search,
   Trash2, UserPlus, UserMinus, Crown, CreditCard, Plus, Edit, Check, Briefcase, Eye,
   ArrowUpDown, ChevronDown, ChevronUp, MoreVertical, MessageCircle, ChevronLeft, ChevronRight,
-  BookOpen, GraduationCap, X
+  BookOpen, GraduationCap, X, Wallet, TrendingUp, TrendingDown, ArrowDownCircle, ArrowUpCircle, RefreshCw, Sparkles, DollarSign, Clock
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -776,6 +776,61 @@ interface PlanDiscount {
   createdAt: string;
 }
 
+interface WalletWithUser {
+  id: string;
+  userId: string;
+  balance: number;
+  totalDeposited: number;
+  totalSpent: number;
+  createdAt: string;
+  updatedAt: string;
+  user: {
+    id: string;
+    name: string | null;
+    email: string;
+    role: string;
+  };
+}
+
+interface WalletStats {
+  totalDeposits: number;
+  totalCharges: number;
+  totalRefunds: number;
+  totalBalance: number;
+  walletCount: number;
+}
+
+interface WalletTransaction {
+  id: string;
+  walletId: string;
+  type: 'deposit' | 'charge' | 'refund' | 'admin_adjust';
+  amount: number;
+  balanceAfter: number;
+  projectId: string | null;
+  reference: string | null;
+  description: string | null;
+  createdBy: string | null;
+  createdAt: string;
+}
+
+interface WalletDetail {
+  user: {
+    id: string;
+    name: string | null;
+    email: string;
+    role: string;
+  };
+  wallet: {
+    id: string;
+    balance: number;
+    totalDeposited: number;
+    totalSpent: number;
+    createdAt: string;
+    updatedAt: string;
+  };
+  transactions: WalletTransaction[];
+}
+
 export default function AdminDashboard() {
   const [_, setLocation] = useLocation();
   const [user, setUser] = useState<UserData | null>(null);
@@ -834,6 +889,19 @@ export default function AdminDashboard() {
   const [showDiscountForm, setShowDiscountForm] = useState(false);
   const [editingDiscount, setEditingDiscount] = useState<PlanDiscount | null>(null);
   const [pricingConfig, setPricingConfig] = useState<Record<string, number>>({});
+
+  // Wallet management state
+  const [adminWallets, setAdminWallets] = useState<WalletWithUser[]>([]);
+  const [walletStats, setWalletStats] = useState<WalletStats | null>(null);
+  const [walletSearchQuery, setWalletSearchQuery] = useState("");
+  const [loadingWallets, setLoadingWallets] = useState(false);
+  const [selectedWalletUser, setSelectedWalletUser] = useState<string | null>(null);
+  const [walletDetail, setWalletDetail] = useState<WalletDetail | null>(null);
+  const [loadingWalletDetail, setLoadingWalletDetail] = useState(false);
+  const [showAdjustDialog, setShowAdjustDialog] = useState<string | null>(null);
+  const [adjustAmount, setAdjustAmount] = useState("");
+  const [adjustDescription, setAdjustDescription] = useState("");
+  const [adjusting, setAdjusting] = useState(false);
 
   const projectTabs = [
     "All", "New Assignment", "Approved", "Urgent", "Broadcasted", 
@@ -1125,6 +1193,8 @@ export default function AdminDashboard() {
         fetchStudentPlans();
         fetchDiscounts();
         fetchPricingConfig();
+      } else if (activeTab === "wallets") {
+        fetchWallets();
       }
     }
   }, [activeTab, user]);
@@ -1302,6 +1372,89 @@ export default function AdminDashboard() {
       }
     } catch (error) {
       console.error("Failed to fetch discounts:", error);
+    }
+  };
+
+  const fetchWallets = async () => {
+    setLoadingWallets(true);
+    try {
+      const [walletsRes, statsRes] = await Promise.all([
+        fetch("/api/admin/wallets"),
+        fetch("/api/admin/wallets/stats")
+      ]);
+      
+      if (walletsRes.ok) {
+        const data = await walletsRes.json();
+        setAdminWallets(data.wallets || []);
+      }
+      
+      if (statsRes.ok) {
+        const data = await statsRes.json();
+        setWalletStats(data);
+      }
+    } catch (error) {
+      console.error("Failed to fetch wallets:", error);
+    } finally {
+      setLoadingWallets(false);
+    }
+  };
+
+  const fetchWalletDetail = async (userId: string) => {
+    setLoadingWalletDetail(true);
+    try {
+      const response = await fetch(`/api/admin/wallets/${userId}`);
+      if (response.ok) {
+        const data = await response.json();
+        setWalletDetail(data);
+      }
+    } catch (error) {
+      console.error("Failed to fetch wallet detail:", error);
+    } finally {
+      setLoadingWalletDetail(false);
+    }
+  };
+
+  const handleAdjustBalance = async () => {
+    if (!showAdjustDialog || !adjustAmount || !adjustDescription) {
+      toast.error("Please fill in all fields");
+      return;
+    }
+
+    const amount = parseFloat(adjustAmount);
+    if (isNaN(amount) || amount === 0) {
+      toast.error("Please enter a valid non-zero amount");
+      return;
+    }
+
+    setAdjusting(true);
+    try {
+      const response = await fetch(`/api/admin/wallets/${showAdjustDialog}/adjust`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount,
+          description: adjustDescription
+        })
+      });
+
+      if (response.ok) {
+        toast.success(`Balance ${amount > 0 ? 'credited' : 'debited'} successfully`);
+        setShowAdjustDialog(null);
+        setAdjustAmount("");
+        setAdjustDescription("");
+        fetchWallets();
+        if (selectedWalletUser === showAdjustDialog) {
+          fetchWalletDetail(showAdjustDialog);
+        }
+      } else {
+        const data = await response.json();
+        toast.error(data.error || "Failed to adjust balance");
+      }
+    } catch (error) {
+      console.error("Failed to adjust balance:", error);
+      toast.error("Failed to adjust balance");
+    } finally {
+      setAdjusting(false);
     }
   };
 
@@ -1792,6 +1945,7 @@ export default function AdminDashboard() {
     { id: "users", icon: Users, label: "Users" },
     { id: "tutors", icon: GraduationCap, label: "Tutors" },
     { id: "projects", icon: Briefcase, label: "Projects" },
+    { id: "wallets", icon: Wallet, label: "Student Wallets" },
     { id: "admins", icon: Shield, label: "Admins", superAdminOnly: true },
     { id: "student-plans", icon: BookOpen, label: "Student Plans", superAdminOnly: true },
     { id: "plans", icon: CreditCard, label: "Resume Plans", superAdminOnly: true },
@@ -1873,6 +2027,7 @@ export default function AdminDashboard() {
                 {activeTab === "users" && "User Management"}
                 {activeTab === "tutors" && "Tutor Management"}
                 {activeTab === "projects" && "Project Management"}
+                {activeTab === "wallets" && "Student Wallets"}
                 {activeTab === "admins" && "Admin Management"}
                 {activeTab === "student-plans" && "Student Pricing Plans"}
                 {activeTab === "plans" && "Resume Subscription Plans"}
@@ -1884,6 +2039,7 @@ export default function AdminDashboard() {
                 {activeTab === "users" && "View and manage all registered users"}
                 {activeTab === "tutors" && "Review pending tutor applications and manage approved tutors"}
                 {activeTab === "projects" && "View and manage all academic projects"}
+                {activeTab === "wallets" && "Manage student wallet balances and view transactions"}
                 {activeTab === "admins" && "Manage admin access and permissions"}
                 {activeTab === "student-plans" && "Configure pricing tiers and document rates for students"}
                 {activeTab === "plans" && "Create and manage resume subscription plans"}
@@ -2444,6 +2600,404 @@ export default function AdminDashboard() {
                   </div>
                 </CardContent>
               </Card>
+            </div>
+          )}
+
+          {activeTab === "wallets" && (
+            <div className="space-y-6">
+              {/* Wallet Stats Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                <Card className="bg-gradient-to-br from-emerald-600 to-green-700 border-0">
+                  <CardContent className="p-6">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-emerald-100 text-sm font-medium">Total Balance</p>
+                        <p className="text-3xl font-bold text-white mt-1">
+                          {walletStats ? `${walletStats.totalBalance.toFixed(2)} AED` : "0.00 AED"}
+                        </p>
+                      </div>
+                      <div className="w-14 h-14 bg-white/20 rounded-2xl flex items-center justify-center">
+                        <Wallet className="w-7 h-7 text-white" />
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card className="bg-gradient-to-br from-blue-600 to-indigo-700 border-0">
+                  <CardContent className="p-6">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-blue-100 text-sm font-medium">Total Deposits</p>
+                        <p className="text-3xl font-bold text-white mt-1">
+                          {walletStats ? `${walletStats.totalDeposits.toFixed(2)} AED` : "0.00 AED"}
+                        </p>
+                      </div>
+                      <div className="w-14 h-14 bg-white/20 rounded-2xl flex items-center justify-center">
+                        <TrendingUp className="w-7 h-7 text-white" />
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card className="bg-gradient-to-br from-orange-600 to-red-600 border-0">
+                  <CardContent className="p-6">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-orange-100 text-sm font-medium">Total Charges</p>
+                        <p className="text-3xl font-bold text-white mt-1">
+                          {walletStats ? `${walletStats.totalCharges.toFixed(2)} AED` : "0.00 AED"}
+                        </p>
+                      </div>
+                      <div className="w-14 h-14 bg-white/20 rounded-2xl flex items-center justify-center">
+                        <TrendingDown className="w-7 h-7 text-white" />
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card className="bg-gradient-to-br from-purple-600 to-violet-700 border-0">
+                  <CardContent className="p-6">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-purple-100 text-sm font-medium">Active Wallets</p>
+                        <p className="text-3xl font-bold text-white mt-1">
+                          {walletStats?.walletCount || 0}
+                        </p>
+                      </div>
+                      <div className="w-14 h-14 bg-white/20 rounded-2xl flex items-center justify-center">
+                        <Users className="w-7 h-7 text-white" />
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+
+              {/* Search and Actions */}
+              <div className="flex items-center justify-between">
+                <div className="relative">
+                  <Search className="w-4 h-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400" />
+                  <Input
+                    placeholder="Search by name or email..."
+                    value={walletSearchQuery}
+                    onChange={(e) => setWalletSearchQuery(e.target.value)}
+                    className="pl-9 bg-slate-800 border-slate-600 text-white placeholder:text-slate-400 w-72"
+                    data-testid="input-search-wallets"
+                  />
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={fetchWallets}
+                  disabled={loadingWallets}
+                  className="border-slate-600 text-slate-300 hover:bg-slate-700"
+                >
+                  <RefreshCw className={`w-4 h-4 mr-2 ${loadingWallets ? "animate-spin" : ""}`} />
+                  Refresh
+                </Button>
+              </div>
+
+              {/* Wallets Table */}
+              <Card className="bg-slate-800 border-slate-700">
+                <CardContent className="p-0">
+                  {loadingWallets ? (
+                    <div className="flex items-center justify-center py-12">
+                      <Loader2 className="w-8 h-8 animate-spin text-amber-400" />
+                    </div>
+                  ) : (
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="border-slate-700 hover:bg-slate-700/50">
+                          <TableHead className="text-slate-300">Student</TableHead>
+                          <TableHead className="text-slate-300 text-right">Balance</TableHead>
+                          <TableHead className="text-slate-300 text-right">Total Deposited</TableHead>
+                          <TableHead className="text-slate-300 text-right">Total Spent</TableHead>
+                          <TableHead className="text-slate-300">Created</TableHead>
+                          <TableHead className="text-slate-300 text-center">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {adminWallets
+                          .filter(w => 
+                            !walletSearchQuery ||
+                            w.user.name?.toLowerCase().includes(walletSearchQuery.toLowerCase()) ||
+                            w.user.email.toLowerCase().includes(walletSearchQuery.toLowerCase())
+                          )
+                          .map((wallet) => (
+                            <TableRow key={wallet.id} className="border-slate-700 hover:bg-slate-700/50" data-testid={`row-wallet-${wallet.id}`}>
+                              <TableCell>
+                                <div className="flex items-center gap-3">
+                                  <div className="w-10 h-10 bg-amber-500/20 rounded-full flex items-center justify-center text-amber-400 font-bold">
+                                    {wallet.user.name?.charAt(0).toUpperCase() || wallet.user.email.charAt(0).toUpperCase()}
+                                  </div>
+                                  <div>
+                                    <p className="text-white font-medium">{wallet.user.name || "No Name"}</p>
+                                    <p className="text-slate-400 text-sm">{wallet.user.email}</p>
+                                  </div>
+                                </div>
+                              </TableCell>
+                              <TableCell className={`text-right font-semibold ${wallet.balance >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                                {wallet.balance.toFixed(2)} AED
+                              </TableCell>
+                              <TableCell className="text-right text-blue-400">
+                                {wallet.totalDeposited.toFixed(2)} AED
+                              </TableCell>
+                              <TableCell className="text-right text-orange-400">
+                                {wallet.totalSpent.toFixed(2)} AED
+                              </TableCell>
+                              <TableCell className="text-slate-400 text-sm">
+                                {new Date(wallet.createdAt).toLocaleDateString('en-US', {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  year: 'numeric'
+                                })}
+                              </TableCell>
+                              <TableCell>
+                                <div className="flex items-center justify-center gap-2">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="border-slate-600 text-slate-300 hover:bg-slate-700"
+                                    onClick={() => {
+                                      setSelectedWalletUser(wallet.userId);
+                                      fetchWalletDetail(wallet.userId);
+                                    }}
+                                    data-testid={`button-view-wallet-${wallet.id}`}
+                                  >
+                                    <Eye className="w-4 h-4 mr-1" />
+                                    View
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="border-emerald-600 text-emerald-400 hover:bg-emerald-600/20"
+                                    onClick={() => setShowAdjustDialog(wallet.userId)}
+                                    data-testid={`button-adjust-wallet-${wallet.id}`}
+                                  >
+                                    <DollarSign className="w-4 h-4 mr-1" />
+                                    Adjust
+                                  </Button>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        {adminWallets.length === 0 && (
+                          <TableRow>
+                            <TableCell colSpan={6} className="text-center py-8 text-slate-400">
+                              No wallets found
+                            </TableCell>
+                          </TableRow>
+                        )}
+                      </TableBody>
+                    </Table>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Wallet Detail Dialog */}
+              <Dialog open={!!selectedWalletUser} onOpenChange={(open) => !open && setSelectedWalletUser(null)}>
+                <DialogContent className="bg-slate-800 border-slate-700 text-white max-w-3xl max-h-[80vh] overflow-y-auto">
+                  <DialogHeader>
+                    <DialogTitle className="text-xl font-bold text-white flex items-center gap-2">
+                      <Wallet className="w-6 h-6 text-amber-400" />
+                      Wallet Details
+                    </DialogTitle>
+                  </DialogHeader>
+                  
+                  {loadingWalletDetail ? (
+                    <div className="flex items-center justify-center py-8">
+                      <Loader2 className="w-8 h-8 animate-spin text-amber-400" />
+                    </div>
+                  ) : walletDetail ? (
+                    <div className="space-y-6">
+                      {/* User Info */}
+                      <div className="flex items-center gap-4 p-4 bg-slate-700/50 rounded-lg">
+                        <div className="w-14 h-14 bg-amber-500/20 rounded-full flex items-center justify-center text-amber-400 font-bold text-xl">
+                          {walletDetail.user.name?.charAt(0).toUpperCase() || walletDetail.user.email.charAt(0).toUpperCase()}
+                        </div>
+                        <div>
+                          <p className="text-lg font-semibold text-white">{walletDetail.user.name || "No Name"}</p>
+                          <p className="text-slate-400">{walletDetail.user.email}</p>
+                        </div>
+                      </div>
+
+                      {/* Balance Summary */}
+                      <div className="grid grid-cols-3 gap-4">
+                        <div className="p-4 bg-emerald-600/20 rounded-lg">
+                          <p className="text-emerald-300 text-sm">Balance</p>
+                          <p className="text-2xl font-bold text-emerald-400">{walletDetail.wallet.balance.toFixed(2)} AED</p>
+                        </div>
+                        <div className="p-4 bg-blue-600/20 rounded-lg">
+                          <p className="text-blue-300 text-sm">Total Deposited</p>
+                          <p className="text-2xl font-bold text-blue-400">{walletDetail.wallet.totalDeposited.toFixed(2)} AED</p>
+                        </div>
+                        <div className="p-4 bg-orange-600/20 rounded-lg">
+                          <p className="text-orange-300 text-sm">Total Spent</p>
+                          <p className="text-2xl font-bold text-orange-400">{walletDetail.wallet.totalSpent.toFixed(2)} AED</p>
+                        </div>
+                      </div>
+
+                      {/* Recent Transactions */}
+                      <div>
+                        <h3 className="text-lg font-semibold text-white mb-3 flex items-center gap-2">
+                          <Clock className="w-5 h-5 text-amber-400" />
+                          Recent Transactions
+                        </h3>
+                        <div className="rounded-lg border border-slate-600 overflow-hidden">
+                          <Table>
+                            <TableHeader>
+                              <TableRow className="border-slate-700 bg-slate-700/50">
+                                <TableHead className="text-slate-300">Type</TableHead>
+                                <TableHead className="text-slate-300">Description</TableHead>
+                                <TableHead className="text-slate-300 text-right">Amount</TableHead>
+                                <TableHead className="text-slate-300">Date</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {walletDetail.transactions.map((tx) => (
+                                <TableRow key={tx.id} className="border-slate-700 hover:bg-slate-700/30">
+                                  <TableCell>
+                                    <div className="flex items-center gap-2">
+                                      {tx.type === 'deposit' && (
+                                        <div className="w-7 h-7 bg-emerald-500/20 rounded-full flex items-center justify-center">
+                                          <ArrowDownCircle className="w-4 h-4 text-emerald-400" />
+                                        </div>
+                                      )}
+                                      {tx.type === 'charge' && (
+                                        <div className="w-7 h-7 bg-red-500/20 rounded-full flex items-center justify-center">
+                                          <ArrowUpCircle className="w-4 h-4 text-red-400" />
+                                        </div>
+                                      )}
+                                      {tx.type === 'refund' && (
+                                        <div className="w-7 h-7 bg-blue-500/20 rounded-full flex items-center justify-center">
+                                          <RefreshCw className="w-4 h-4 text-blue-400" />
+                                        </div>
+                                      )}
+                                      {tx.type === 'admin_adjust' && (
+                                        <div className="w-7 h-7 bg-purple-500/20 rounded-full flex items-center justify-center">
+                                          <Sparkles className="w-4 h-4 text-purple-400" />
+                                        </div>
+                                      )}
+                                      <Badge className={
+                                        tx.type === 'deposit' ? 'bg-emerald-500/20 text-emerald-400' :
+                                        tx.type === 'charge' ? 'bg-red-500/20 text-red-400' :
+                                        tx.type === 'refund' ? 'bg-blue-500/20 text-blue-400' :
+                                        'bg-purple-500/20 text-purple-400'
+                                      }>
+                                        {tx.type === 'deposit' ? 'Deposit' :
+                                         tx.type === 'charge' ? 'Charge' :
+                                         tx.type === 'refund' ? 'Refund' :
+                                         'Adjustment'}
+                                      </Badge>
+                                    </div>
+                                  </TableCell>
+                                  <TableCell className="text-slate-300 max-w-xs truncate">
+                                    {tx.description || "-"}
+                                  </TableCell>
+                                  <TableCell className={`text-right font-semibold ${tx.amount >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                                    {tx.amount >= 0 ? '+' : ''}{tx.amount.toFixed(2)} AED
+                                  </TableCell>
+                                  <TableCell className="text-slate-400 text-sm">
+                                    {new Date(tx.createdAt).toLocaleString('en-US', {
+                                      month: 'short',
+                                      day: 'numeric',
+                                      hour: '2-digit',
+                                      minute: '2-digit'
+                                    })}
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                              {walletDetail.transactions.length === 0 && (
+                                <TableRow>
+                                  <TableCell colSpan={4} className="text-center py-6 text-slate-400">
+                                    No transactions yet
+                                  </TableCell>
+                                </TableRow>
+                              )}
+                            </TableBody>
+                          </Table>
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+                </DialogContent>
+              </Dialog>
+
+              {/* Adjust Balance Dialog */}
+              <Dialog open={!!showAdjustDialog} onOpenChange={(open) => {
+                if (!open) {
+                  setShowAdjustDialog(null);
+                  setAdjustAmount("");
+                  setAdjustDescription("");
+                }
+              }}>
+                <DialogContent className="bg-slate-800 border-slate-700 text-white">
+                  <DialogHeader>
+                    <DialogTitle className="text-xl font-bold text-white flex items-center gap-2">
+                      <DollarSign className="w-6 h-6 text-amber-400" />
+                      Adjust Wallet Balance
+                    </DialogTitle>
+                  </DialogHeader>
+                  
+                  <div className="space-y-4">
+                    <div>
+                      <Label className="text-slate-300 mb-2 block">Amount (AED)</Label>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        value={adjustAmount}
+                        onChange={(e) => setAdjustAmount(e.target.value)}
+                        placeholder="Enter positive to credit, negative to debit"
+                        className="bg-slate-700 border-slate-600 text-white"
+                        data-testid="input-adjust-amount"
+                      />
+                      <p className="text-xs text-slate-400 mt-1">
+                        Use positive numbers to add funds, negative to deduct
+                      </p>
+                    </div>
+                    <div>
+                      <Label className="text-slate-300 mb-2 block">Description</Label>
+                      <Input
+                        value={adjustDescription}
+                        onChange={(e) => setAdjustDescription(e.target.value)}
+                        placeholder="Reason for adjustment..."
+                        className="bg-slate-700 border-slate-600 text-white"
+                        data-testid="input-adjust-description"
+                      />
+                    </div>
+                    <div className="flex justify-end gap-2 mt-6">
+                      <Button
+                        variant="outline"
+                        className="border-slate-600 text-slate-300 hover:bg-slate-700"
+                        onClick={() => {
+                          setShowAdjustDialog(null);
+                          setAdjustAmount("");
+                          setAdjustDescription("");
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        className="bg-amber-600 hover:bg-amber-700"
+                        onClick={handleAdjustBalance}
+                        disabled={adjusting || !adjustAmount || !adjustDescription}
+                        data-testid="button-confirm-adjust"
+                      >
+                        {adjusting ? (
+                          <>
+                            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                            Processing...
+                          </>
+                        ) : (
+                          <>
+                            <Check className="w-4 h-4 mr-2" />
+                            Confirm Adjustment
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+                </DialogContent>
+              </Dialog>
             </div>
           )}
 
